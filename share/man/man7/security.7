@@ -1,5 +1,5 @@
 .\" Copyright (C) 1998 Matthew Dillon. All rights reserved.
-.\" Copyright (c) 2019 The FreeBSD Foundation, Inc.
+.\" Copyright (c) 2019 The FreeBSD Foundation
 .\"
 .\" Parts of this documentation were written by
 .\" Konstantin Belousov <kib@FreeBSD.org> under sponsorship
@@ -26,13 +26,21 @@
 .\" OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
 .\" SUCH DAMAGE.
 .\"
-.Dd August 18, 2023
+.Dd June 1, 2024
 .Dt SECURITY 7
 .Os
 .Sh NAME
 .Nm security
 .Nd introduction to security under FreeBSD
 .Sh DESCRIPTION
+See
+.Xr mitigations 7
+for a description of vulnerability mitigations in
+.Fx .
+This man page documents other
+.Fx
+security related topics.
+.Pp
 Security is a function that begins and ends with the system administrator.
 While all
 .Bx
@@ -95,9 +103,9 @@ It may not be able to take your machine down, but it can fill up your Internet
 pipe.
 .Pp
 A user account compromise is even more common than a DoS attack.
-Many
-sysadmins still run standard
-.Xr telnetd 8
+Some
+sysadmins still run
+.Nm telnetd
 and
 .Xr ftpd 8
 servers on their machines.
@@ -336,8 +344,8 @@ virtually every server ever run as root, including basic system servers.
 If you are running a machine through which people only log in via
 .Xr sshd 8
 and never log in via
-.Xr telnetd 8
-then turn off those services!
+.Nm telnetd
+then turn off this service!
 .Pp
 .Fx
 now defaults to running
@@ -388,7 +396,7 @@ access, and get rid of
 .Pq Dq Li "chmod 000"
 any SUID binaries that nobody uses.
 A server with no display generally does not need an
-.Xr xterm 1
+.Xr xterm 1 Pq Pa ports/x11/xterm
 binary.
 SGID binaries can be almost as dangerous.
 If an intruder can break an SGID-kmem binary the
@@ -535,7 +543,10 @@ kernel modules (see
 may not be loaded or unloaded.
 The kernel debugger may not be entered using the
 .Va debug.kdb.enter
-sysctl.
+sysctl unless a
+.Xr MAC 9
+policy grants access, for example using
+.Xr mac_ddb 4 .
 A panic or trap cannot be forced using the
 .Va debug.kdb.panic ,
 .Va debug.kdb.panic_str
@@ -1062,8 +1073,7 @@ position-independent (PIE) 32-bit binaries.
 Makes ASLR less aggressive and more compatible with old binaries
 relying on the sbrk area.
 .It Dv kern.elf32.aslr.stack
-If ASLR is enabled for a binary, a non-zero value enables randomization
-of the stack.
+Enable randomization of the stack for 32-bit binaries.
 Otherwise, the stack is mapped at a fixed location determined by the
 process ABI.
 .It Dv kern.elf64.aslr.enable
@@ -1098,6 +1108,7 @@ Enables mapping of simultaneously writable and executable pages for
 .Xr xdm 1 Pq Pa ports/x11/xorg-clients ,
 .Xr group 5 ,
 .Xr ttys 5 ,
+.Xr mitigations 7 ,
 .Xr accton 8 ,
 .Xr init 8 ,
 .Xr sshd 8 ,

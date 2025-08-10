@@ -65,25 +65,20 @@ static driver_t sbni_pci_driver = {
 	sizeof(struct sbni_softc)
 };
 
-static devclass_t sbni_pci_devclass;
-
-DRIVER_MODULE(sbni, pci, sbni_pci_driver, sbni_pci_devclass, 0, 0);
+DRIVER_MODULE(sbni, pci, sbni_pci_driver, 0, 0);
 MODULE_DEPEND(sbni, pci, 1, 1, 1);
 
 static int
 sbni_pci_probe(device_t dev)
 {
 	struct sbni_softc  *sc;
-	u_int32_t  ports;
 
-	ports = SBNI_PORTS;
 	if (pci_get_vendor(dev) != SBNI_PCI_VENDOR ||
 	    pci_get_device(dev) != SBNI_PCI_DEVICE)
 		return (ENXIO);
 
 	sc = device_get_softc(dev);
 	if (pci_get_subdevice(dev) == 2) {
-		ports <<= 1;
 		sc->slave_sc = malloc(sizeof(struct sbni_softc),
 				      M_DEVBUF, M_NOWAIT | M_ZERO);
 		if (!sc->slave_sc)
@@ -137,20 +132,9 @@ sbni_pci_attach(device_t dev)
 
 	memset(&flags, 0, sizeof(flags));
 
-	error = sbni_attach(sc, device_get_unit(dev) * 2, flags);
-	if (error) {
-		device_printf(dev, "cannot initialize driver\n");
-		goto attach_failed;
-	}
-	if (sc->slave_sc) {
-		error = sbni_attach(sc->slave_sc, device_get_unit(dev) * 2 + 1,
-		    flags);
-		if (error) {
-			device_printf(dev, "cannot initialize slave\n");
-			sbni_detach(sc);
-			goto attach_failed;
-		}
-	}
+	sbni_attach(sc, device_get_unit(dev) * 2, flags);
+	if (sc->slave_sc)
+		sbni_attach(sc->slave_sc, device_get_unit(dev) * 2 + 1, flags);
 
 	if (sc->irq_res) {
 		error = bus_setup_intr(dev, sc->irq_res, INTR_TYPE_NET |

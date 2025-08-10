@@ -214,9 +214,7 @@ static struct {
 	{ NULL, 0, NULL }
 };
 
-static devclass_t acpi_fujitsu_devclass;
-DRIVER_MODULE(acpi_fujitsu, acpi, acpi_fujitsu_driver,
-    acpi_fujitsu_devclass, 0, 0);
+DRIVER_MODULE(acpi_fujitsu, acpi, acpi_fujitsu_driver, 0, 0);
 MODULE_DEPEND(acpi_fujitsu, acpi, 1, 1, 1);
 MODULE_VERSION(acpi_fujitsu, 1);
 
@@ -224,14 +222,12 @@ static int
 acpi_fujitsu_probe(device_t dev)
 {
 	char *name;
-	char buffer[64];
 	int rv;
 
 	rv =  ACPI_ID_PROBE(device_get_parent(dev), dev, fujitsu_ids, &name);
 	if (acpi_disabled("fujitsu") || rv > 0 || device_get_unit(dev) > 1)
 		return (ENXIO);
-	sprintf(buffer, "Fujitsu Function Hotkeys %s", name);
-	device_set_desc_copy(dev, buffer);
+	device_set_descf(dev, "Fujitsu Function Hotkeys %s", name);
 
 	return (rv);
 }

@@ -36,6 +36,7 @@
 #include <sys/malloc.h>
 #include <sys/lock.h>
 #include <sys/mutex.h>
+#include <sys/sbuf.h>
 #include <vm/uma.h>
 #include <machine/stdarg.h>
 #include <machine/resource.h>
@@ -77,7 +78,6 @@ static struct {
 static int
 mvs_probe(device_t dev)
 {
-	char buf[64];
 	int i;
 	uint32_t devid = pci_get_devid(dev);
 	uint8_t revid = pci_get_revid(dev);
@@ -85,9 +85,8 @@ mvs_probe(device_t dev)
 	for (i = 0; mvs_ids[i].id != 0; i++) {
 		if (mvs_ids[i].id == devid &&
 		    mvs_ids[i].rev <= revid) {
-			snprintf(buf, sizeof(buf), "%s SATA controller",
+			device_set_descf(dev, "%s SATA controller",
 			    mvs_ids[i].name);
-			device_set_desc_copy(dev, buf);
 			return (BUS_PROBE_DEFAULT);
 		}
 	}
@@ -481,11 +480,10 @@ mvs_print_child(device_t dev, device_t child)
 }
 
 static int
-mvs_child_location_str(device_t dev, device_t child, char *buf,
-    size_t buflen)
+mvs_child_location(device_t dev, device_t child, struct sbuf *sb)
 {
 
-	snprintf(buf, buflen, "channel=%d",
+	sbuf_printf(sb, "channel=%d",
 	    (int)(intptr_t)device_get_ivars(child));
 	return (0);
 }
@@ -508,7 +506,7 @@ static device_method_t mvs_methods[] = {
 	DEVMETHOD(bus_release_resource,     mvs_release_resource),
 	DEVMETHOD(bus_setup_intr,   mvs_setup_intr),
 	DEVMETHOD(bus_teardown_intr,mvs_teardown_intr),
-	DEVMETHOD(bus_child_location_str, mvs_child_location_str),
+	DEVMETHOD(bus_child_location, mvs_child_location),
 	DEVMETHOD(bus_get_dma_tag,  mvs_get_dma_tag),
 	DEVMETHOD(mvs_edma,         mvs_edma),
 	{ 0, 0 }
@@ -518,7 +516,7 @@ static driver_t mvs_driver = {
         mvs_methods,
         sizeof(struct mvs_controller)
 };
-DRIVER_MODULE(mvs, pci, mvs_driver, mvs_devclass, 0, 0);
+DRIVER_MODULE(mvs, pci, mvs_driver, 0, 0);
 MODULE_PNP_INFO("W32:vendor/device", pci, mvs, mvs_ids,
     nitems(mvs_ids) - 1);
 MODULE_VERSION(mvs, 1);

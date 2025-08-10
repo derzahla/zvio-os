@@ -56,7 +56,6 @@ static void	fixc1_nforce2(device_t dev);
 static device_method_t fixup_pci_methods[] = {
     /* Device interface */
     DEVMETHOD(device_probe,		fixup_pci_probe),
-    DEVMETHOD(device_attach,		bus_generic_attach),
     { 0, 0 }
 };
 
@@ -66,9 +65,7 @@ static driver_t fixup_pci_driver = {
     0,
 };
 
-static devclass_t fixup_pci_devclass;
-
-DRIVER_MODULE(fixup_pci, pci, fixup_pci_driver, fixup_pci_devclass, 0, 0);
+DRIVER_MODULE(fixup_pci, pci, fixup_pci_driver, 0, 0);
 
 static int
 fixup_pci_probe(device_t dev)

@@ -59,7 +59,7 @@ static int uid;
 static int euid;
 
 void
-ID0init()
+ID0init(void)
 {
   uid = getuid();
   euid = geteuid();
@@ -75,7 +75,7 @@ ID0setuser(void)
 }
 
 uid_t
-ID0realuid()
+ID0realuid(void)
 {
   return uid;
 }

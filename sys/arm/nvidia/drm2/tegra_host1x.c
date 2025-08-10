@@ -587,6 +587,11 @@ static int
 host1x_detach(device_t dev)
 {
 	struct host1x_softc *sc;
+	int error;
+
+	error = bus_generic_detach(dev);
+	if (error != 0)
+		return (error);
 
 	sc = device_get_softc(dev);
 
@@ -609,7 +614,7 @@ host1x_detach(device_t dev)
 	if (sc->mem_res != NULL)
 		bus_release_resource(dev, SYS_RES_MEMORY, 0, sc->mem_res);
 	LOCK_DESTROY(sc);
-	return (bus_generic_detach(dev));
+	return (0);
 }
 
 static device_method_t host1x_methods[] = {
@@ -631,13 +636,10 @@ static device_method_t host1x_methods[] = {
 	DEVMETHOD_END
 };
 
-static devclass_t host1x_devclass;
 DEFINE_CLASS_1(host1x, host1x_driver, host1x_methods,
     sizeof(struct host1x_softc), simplebus_driver);
-EARLY_DRIVER_MODULE(host1x, simplebus, host1x_driver,
-    host1x_devclass, 0, 0,  BUS_PASS_BUS);
+EARLY_DRIVER_MODULE(host1x, simplebus, host1x_driver, 0, 0, BUS_PASS_BUS);
 
 /* Bindings for fbd device. */
-extern devclass_t fbd_devclass;
 extern driver_t fbd_driver;
-DRIVER_MODULE(fbd, host1x, fbd_driver, fbd_devclass, 0, 0);
+DRIVER_MODULE(fbd, host1x, fbd_driver, 0, 0);

@@ -59,7 +59,7 @@ static char sccsid[] = "@(#)fold.c	8.1 (Berkeley) 6/6/93";
 
 void fold(int);
 static int newpos(int, wint_t);
-static void usage(void);
+static void usage(void) __dead2;
 
 static int bflag;		/* Count bytes, not columns */
 static int sflag;		/* Split on word boundaries */

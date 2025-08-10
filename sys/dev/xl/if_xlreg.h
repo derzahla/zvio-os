@@ -586,7 +586,7 @@ struct xl_type {
 #define XL_NO_XCVR_PWR_MAGICBITS	0x0900
 
 struct xl_softc {
-	struct ifnet		*xl_ifp;	/* interface info */
+	if_t			xl_ifp;		/* interface info */
 	device_t		xl_dev;		/* device info */
 	struct ifmedia		ifmedia;	/* media info */
 	bus_space_handle_t	xl_bhandle;
@@ -603,7 +603,6 @@ struct xl_softc {
 	u_int16_t		xl_media;
 	u_int16_t		xl_caps;
 	u_int16_t		xl_tx_thresh;
-	int			xl_pmcap;
 	int			xl_if_flags;
 	struct xl_list_data	xl_ldata;
 	struct xl_chain_data	xl_cdata;

@@ -78,9 +78,8 @@ ipmi_acpi_attach(device_t dev)
 {
 	ACPI_HANDLE devh;
 	const char *mode;
-	struct ipmi_get_info info;
 	struct ipmi_softc *sc = device_get_softc(dev);
-	int count, error, flags, i, type;
+	int count, error, i, type;
 	int interface_type = 0, interface_version = 0;
 
 	error = 0;
@@ -105,9 +104,6 @@ ipmi_acpi_attach(device_t dev)
 		mode = "BT";
 		break;
 	case SSIF_MODE:
-		if (ACPI_FAILURE(acpi_GetInteger(devh, "_ADR", &flags)))
-			return (ENXIO);
-		info.address = flags;
 		device_printf(dev, "SSIF interface not supported on ACPI\n");
 		return (0);
 	default:
@@ -211,5 +207,5 @@ static driver_t ipmi_acpi_driver = {
 	sizeof(struct ipmi_softc),
 };
 
-DRIVER_MODULE(ipmi_acpi, acpi, ipmi_acpi_driver, ipmi_devclass, 0, 0);
+DRIVER_MODULE(ipmi_acpi, acpi, ipmi_acpi_driver, 0, 0);
 MODULE_DEPEND(ipmi_acpi, acpi, 1, 1, 1);

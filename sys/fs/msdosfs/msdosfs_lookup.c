@@ -198,7 +198,9 @@ msdosfs_lookup_ino(struct vnode *vdp, struct vnode **vpp, struct componentname
 	switch (unix2dosfn((const u_char *)cnp->cn_nameptr, dosfilename,
 	    cnp->cn_namelen, 0, pmp)) {
 	case 0:
-		return (EINVAL);
+		if (nameiop == CREATE || nameiop == RENAME)
+			return (EINVAL);
+		return (ENOENT);
 	case 1:
 		break;
 	case 2:
@@ -403,7 +405,7 @@ notfound:
 		 * Access for write is interpreted as allowing
 		 * creation of files in the directory.
 		 */
-		error = VOP_ACCESS(vdp, VWRITE, cnp->cn_cred, cnp->cn_thread);
+		error = VOP_ACCESS(vdp, VWRITE, cnp->cn_cred, curthread);
 		if (error)
 			return (error);
 		/*
@@ -420,13 +422,10 @@ notfound:
 		 * We return ni_vp == NULL to indicate that the entry
 		 * does not currently exist; we leave a pointer to
 		 * the (locked) directory inode in ndp->ni_dvp.
-		 * The pathname buffer is saved so that the name
-		 * can be obtained later.
 		 *
 		 * NB - if the directory is unlocked, then this
 		 * information cannot be used.
 		 */
-		cnp->cn_flags |= SAVENAME;
 		return (EJUSTRETURN);
 	}
 #if 0
@@ -507,7 +506,7 @@ foundroot:
 		/*
 		 * Write access to directory required to delete files.
 		 */
-		error = VOP_ACCESS(vdp, VWRITE, cnp->cn_cred, cnp->cn_thread);
+		error = VOP_ACCESS(vdp, VWRITE, cnp->cn_cred, curthread);
 		if (error)
 			return (error);
 
@@ -536,7 +535,7 @@ foundroot:
 		if (blkoff == MSDOSFSROOT_OFS)
 			return (EBUSY);
 
-		error = VOP_ACCESS(vdp, VWRITE, cnp->cn_cred, cnp->cn_thread);
+		error = VOP_ACCESS(vdp, VWRITE, cnp->cn_cred, curthread);
 		if (error)
 			return (error);
 
@@ -553,7 +552,6 @@ foundroot:
 		if ((error = msdosfs_lookup_checker(pmp, vdp, tdp, vpp))
 		    != 0)
 			return (error);
-		cnp->cn_flags |= SAVENAME;
 		return (0);
 	}
 

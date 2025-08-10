@@ -3,8 +3,6 @@
 SRCS+=	\
 	__aeabi_read_tp.S \
 	_ctx_start.S \
-	_get_tp.c \
-	_set_tp.c \
 	_setjmp.S \
 	alloca.S \
 	arm_initfini.c \
@@ -24,7 +22,7 @@ MAN+=	\
 	arm_drain_writebuf.2 \
 	arm_sync_icache.2 \
 
-.if ${MACHINE_ARCH:Marmv[67]*} && (!defined(CPUTYPE) || ${CPUTYPE:M*soft*} == "")
+.if !defined(CPUTYPE) || ${CPUTYPE:M*soft*} == ""
 
 SRCS+=	\
 	fpgetmask_vfp.c \

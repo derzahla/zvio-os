@@ -140,11 +140,6 @@ static int
 udf_init(struct vfsconf *foo)
 {
 
-	/*
-	 * This code used to pre-allocate a certain number of pages for each
-	 * pool, reducing the need to grow the zones later on.  UMA doesn't
-	 * advertise any such functionality, unfortunately =-<
-	 */
 	udf_zone_trans = uma_zcreate("UDF translation buffer, zone", MAXNAMLEN *
 	    sizeof(unicode_t), NULL, NULL, NULL, NULL, 0, 0);
 
@@ -153,12 +148,6 @@ udf_init(struct vfsconf *foo)
 
 	udf_zone_ds = uma_zcreate("UDF Dirstream zone",
 	    sizeof(struct udf_dirstream), NULL, NULL, NULL, NULL, 0, 0);
-
-	if ((udf_zone_node == NULL) || (udf_zone_trans == NULL) ||
-	    (udf_zone_ds == NULL)) {
-		printf("Cannot create allocation zones.\n");
-		return (ENOMEM);
-	}
 
 	return 0;
 }
@@ -225,10 +214,10 @@ udf_mount(struct mount *mp)
 	/* Check that the mount device exists */
 	if (fspec == NULL)
 		return (EINVAL);
-	NDINIT(ndp, LOOKUP, FOLLOW | LOCKLEAF, UIO_SYSSPACE, fspec, td);
+	NDINIT(ndp, LOOKUP, FOLLOW | LOCKLEAF, UIO_SYSSPACE, fspec);
 	if ((error = namei(ndp)))
 		return (error);
-	NDFREE(ndp, NDF_ONLY_PNBUF);
+	NDFREE_PNBUF(ndp);
 	devvp = ndp->ni_vp;
 
 	if (!vn_isdisk_error(devvp, &error)) {
@@ -721,6 +710,7 @@ udf_vget(struct mount *mp, ino_t ino, int flags, struct vnode **vpp)
 	if (ino == udf_getid(&udfmp->root_icb))
 		vp->v_vflag |= VV_ROOT;
 
+	vn_set_state(vp, VSTATE_CONSTRUCTED);
 	*vpp = vp;
 
 	return (0);

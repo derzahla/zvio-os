@@ -60,8 +60,6 @@ static void cfi_add_sysctls(struct cfi_softc *);
 extern struct cdevsw cfi_cdevsw;
 
 char cfi_driver_name[] = "cfi";
-devclass_t cfi_devclass;
-devclass_t cfi_diskclass;
 
 uint32_t
 cfi_read_raw(struct cfi_softc *sc, u_int ofs)
@@ -196,7 +194,6 @@ cfi_fmtsize(uint32_t sz)
 int
 cfi_probe(device_t dev)
 {
-	char desc[80];
 	struct cfi_softc *sc;
 	char *vend_str;
 	int error;
@@ -281,9 +278,7 @@ cfi_probe(device_t dev)
 	if (error)
 		goto out;
 
-	snprintf(desc, sizeof(desc), "%s - %s", vend_str,
-	    cfi_fmtsize(sc->sc_size));
-	device_set_desc_copy(dev, desc);
+	device_set_descf(dev, "%s - %s", vend_str, cfi_fmtsize(sc->sc_size));
 
  out:
 	bus_release_resource(dev, SYS_RES_MEMORY, sc->sc_rid, sc->sc_res);

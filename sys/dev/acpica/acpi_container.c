@@ -39,7 +39,6 @@ ACPI_MODULE_NAME("CONTAINER")
 
 static int			acpi_syscont_probe(device_t);
 static int			acpi_syscont_attach(device_t);
-static int			acpi_syscont_detach(device_t);
 static int			acpi_syscont_alloc_msi(device_t, device_t,
 				    int count, int maxcount, int *irqs);
 static int			acpi_syscont_release_msi(device_t bus, device_t dev,
@@ -55,7 +54,7 @@ static device_method_t acpi_syscont_methods[] = {
     /* Device interface */
     DEVMETHOD(device_probe,		acpi_syscont_probe),
     DEVMETHOD(device_attach,		acpi_syscont_attach),
-    DEVMETHOD(device_detach,		acpi_syscont_detach),
+    DEVMETHOD(device_detach,		bus_generic_detach),
 
     /* Bus interface */
     DEVMETHOD(bus_add_child,		bus_generic_add_child),
@@ -66,9 +65,7 @@ static device_method_t acpi_syscont_methods[] = {
     DEVMETHOD(bus_deactivate_resource,	bus_generic_deactivate_resource),
     DEVMETHOD(bus_setup_intr,		bus_generic_setup_intr),
     DEVMETHOD(bus_teardown_intr,	bus_generic_teardown_intr),
-#if __FreeBSD_version >= 1100000
     DEVMETHOD(bus_get_cpus,		bus_generic_get_cpus),
-#endif
 
     /* pcib interface */
     DEVMETHOD(pcib_alloc_msi,		acpi_syscont_alloc_msi),
@@ -86,10 +83,7 @@ static driver_t acpi_syscont_driver = {
     0,
 };
 
-static devclass_t acpi_syscont_devclass;
-
-DRIVER_MODULE(acpi_syscontainer, acpi, acpi_syscont_driver,
-    acpi_syscont_devclass, NULL, NULL);
+DRIVER_MODULE(acpi_syscontainer, acpi, acpi_syscont_driver, NULL, NULL);
 MODULE_DEPEND(acpi_syscontainer, acpi, 1, 1, 1);
 
 static int
@@ -112,13 +106,6 @@ acpi_syscont_attach(device_t dev)
 
     bus_generic_probe(dev);
     return (bus_generic_attach(dev));
-}
-
-static int
-acpi_syscont_detach(device_t dev)
-{
-
-    return (bus_generic_detach(dev));
 }
 
 static int

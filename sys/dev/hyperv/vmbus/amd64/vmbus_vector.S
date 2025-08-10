@@ -37,8 +37,6 @@
 	.text
 	SUPERALIGN_TEXT
 	INTR_HANDLER	vmbus_isr
-	FAKE_MCOUNT(TF_RIP(%rsp))
 	movq	%rsp, %rdi
 	call	vmbus_handle_intr
-	MEXITCOUNT
 	jmp	doreti

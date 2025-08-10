@@ -24,7 +24,6 @@
  * SUCH DAMAGE.
  */
 
-#include <sys/cdefs.h>
 /*
  * MS Windows 7/8/10 compatible USB HID Multi-touch Device driver.
  * https://msdn.microsoft.com/en-us/library/windows/hardware/jj151569(v=vs.85).aspx
@@ -987,8 +986,6 @@ static const STRUCT_USB_HOST_ID wmt_devs[] = {
 	 USB_IFACE_SUBCLASS(0),},
 };
 
-static devclass_t wmt_devclass;
-
 static device_method_t wmt_methods[] = {
 	DEVMETHOD(device_probe, wmt_probe),
 	DEVMETHOD(device_attach, wmt_attach),
@@ -1003,7 +1000,7 @@ static driver_t wmt_driver = {
 	.size = sizeof(struct wmt_softc),
 };
 
-DRIVER_MODULE(wmt, uhub, wmt_driver, wmt_devclass, NULL, 0);
+DRIVER_MODULE(wmt, uhub, wmt_driver, NULL, NULL);
 MODULE_DEPEND(wmt, usb, 1, 1, 1);
 MODULE_DEPEND(wmt, hid, 1, 1, 1);
 MODULE_DEPEND(wmt, evdev, 1, 1, 1);

@@ -159,9 +159,7 @@ static driver_t ti_pruss_driver = {
 	sizeof(struct ti_pruss_softc)
 };
 
-static devclass_t ti_pruss_devclass;
-
-DRIVER_MODULE(ti_pruss, simplebus, ti_pruss_driver, ti_pruss_devclass, 0, 0);
+DRIVER_MODULE(ti_pruss, simplebus, ti_pruss_driver, 0, 0);
 MODULE_DEPEND(ti_pruss, ti_sysc, 1, 1, 1);
 MODULE_DEPEND(ti_pruss, ti_prm, 1, 1, 1);
 
@@ -186,9 +184,6 @@ ti_pruss_irq_open(struct cdev *dev, int oflags, int devtype, struct thread *td)
 	sc = dev->si_drv1;
 
 	irqs = malloc(sizeof(struct ctl), M_DEVBUF, M_WAITOK);
-	if (!irqs)
-	    return (ENOMEM);
-
 	irqs->cnt = sc->tstamps.ctl.cnt;
 	irqs->idx = sc->tstamps.ctl.idx;
 
@@ -518,7 +513,6 @@ ti_pruss_attach(device_t dev)
 {
 	struct ti_pruss_softc *sc;
 	int rid, i, err, ncells;
-	uint32_t reg;
 	phandle_t node;
 	clk_t l3_gclk, pruss_ocp_gclk;
 	phandle_t ti_prm_ref, *cells;
@@ -679,9 +673,6 @@ ti_pruss_attach(device_t dev)
 		}
 	}
 
-	reg = ti_pruss_reg_read(sc,
-	    ti_sysc_get_sysc_address_offset_host(device_get_parent(dev)));
-
 	if (ti_pruss_reg_read(sc, PRUSS_AM33XX_INTC) == PRUSS_AM33XX_REV)
 		device_printf(dev, "AM33xx PRU-ICSS\n");
 
@@ -798,7 +789,7 @@ ti_pruss_mmap(struct cdev *cdev, vm_ooffset_t offset, vm_paddr_t *paddr,
 	return (0);
 }
 
-static struct filterops ti_pruss_kq_read = {
+static const struct filterops ti_pruss_kq_read = {
 	.f_isfd = 1,
 	.f_detach = ti_pruss_irq_kqread_detach,
 	.f_event = ti_pruss_irq_kqevent,

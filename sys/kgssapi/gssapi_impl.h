@@ -29,8 +29,6 @@
 
 #include "gssd.h"
 
-#include <net/vnet.h>
-
 MALLOC_DECLARE(M_GSSAPI);
 
 struct _gss_ctx_id_t {

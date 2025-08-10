@@ -74,6 +74,7 @@ struct agp_softc {
 	int			as_nextid;	/* next memory block id */
 	int			as_isopen;	/* user device is open */
 	struct cdev		*as_devnode;	/* from make_dev */
+	struct cdev		*as_devalias;
 	struct mtx		as_lock;	/* lock for access to GATT */
 };
 

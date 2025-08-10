@@ -163,7 +163,7 @@ imgact_binmisc_populate_interp(char *str, imgact_binmisc_entry_t *ibe, int flags
 			tp++;
 		}
 		*tp = '\0';
-		NDINIT(&nd, LOOKUP, FOLLOW | ISOPEN, UIO_SYSSPACE, t, curthread);
+		NDINIT(&nd, LOOKUP, FOLLOW | ISOPEN, UIO_SYSSPACE, t);
 
 		/*
 		 * If there is an error, just stop now and fall back

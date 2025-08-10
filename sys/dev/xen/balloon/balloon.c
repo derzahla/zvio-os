@@ -153,7 +153,6 @@ increase_reservation(unsigned long nr_pages)
 	vm_page_t      page;
 	long           rc;
 	struct xen_memory_reservation reservation = {
-		.address_bits = 0,
 		.extent_order = 0,
 		.domid        = DOMID_SELF
 	};
@@ -175,7 +174,7 @@ increase_reservation(unsigned long nr_pages)
 		XENMEM_populate_physmap, &reservation);
 	if (rc < nr_pages) {
 		if (rc > 0) {
-			int ret;
+			int ret __diagused;
 
 			/* We hit the Xen hard limit: reprobe. */
 			reservation.nr_extents = rc;
@@ -213,9 +212,8 @@ decrease_reservation(unsigned long nr_pages)
 	unsigned long  i;
 	vm_page_t      page;
 	int            need_sleep = 0;
-	int ret;
+	int ret __diagused;
 	struct xen_memory_reservation reservation = {
-		.address_bits = 0,
 		.extent_order = 0,
 		.domid        = DOMID_SELF
 	};
@@ -406,7 +404,5 @@ static device_method_t xenballoon_methods[] = {
 };
 
 DEFINE_CLASS_0(xenballoon, xenballoon_driver, xenballoon_methods, 0);
-devclass_t xenballoon_devclass;
 
-DRIVER_MODULE(xenballoon, xenstore, xenballoon_driver, xenballoon_devclass,
-    NULL, NULL);
+DRIVER_MODULE(xenballoon, xenstore, xenballoon_driver, NULL, NULL);

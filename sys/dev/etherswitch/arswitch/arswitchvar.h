@@ -30,11 +30,9 @@
 
 typedef enum {
 	AR8X16_SWITCH_NONE,
-	AR8X16_SWITCH_AR7240,
 	AR8X16_SWITCH_AR8216,
 	AR8X16_SWITCH_AR8226,
 	AR8X16_SWITCH_AR8316,
-	AR8X16_SWITCH_AR9340,
 	AR8X16_SWITCH_AR8327,
 	AR8X16_SWITCH_AR8337,
 } ar8x16_switch_type;
@@ -66,7 +64,6 @@ struct arswitch_softc {
 	int		is_gmii;	/* PHY mode is GMII (XXX which PHY?) */
 	int		is_mii;		/* PHY mode is MII (XXX which PHY?) */
 	int		page;
-	int		is_internal_switch;
 	int		chip_ver;
 	int		chip_rev;
 	int		mii_lo_first;		/* Send low data DWORD before high */
@@ -74,7 +71,7 @@ struct arswitch_softc {
 	/* should be the max of both pre-AR8327 and AR8327 ports */
 	char		*ifname[ARSWITCH_NUM_PHYS];
 	device_t	miibus[ARSWITCH_NUM_PHYS];
-	struct ifnet	*ifp[ARSWITCH_NUM_PHYS];
+	if_t ifp[ARSWITCH_NUM_PHYS];
 	struct arswitch_dev_led	dev_led[ARSWITCH_NUM_PHYS][ARSWITCH_NUM_LEDS];
 	struct callout	callout_tick;
 	etherswitch_info_t info;

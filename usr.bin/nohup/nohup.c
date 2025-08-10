@@ -54,7 +54,7 @@ static char sccsid[] = "@(#)nohup.c	8.1 (Berkeley) 6/6/93";
 #include <unistd.h>
 
 static void dofile(void);
-static void usage(void);
+static void usage(void) __dead2;
 
 #define	FILENAME	"nohup.out"
 /*

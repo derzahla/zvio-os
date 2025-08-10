@@ -212,10 +212,8 @@ static device_method_t qpi_methods[] = {
 	{ 0, 0 }
 };
 
-static devclass_t qpi_devclass;
-
 DEFINE_CLASS_0(qpi, qpi_driver, qpi_methods, 0);
-DRIVER_MODULE(qpi, nexus, qpi_driver, qpi_devclass, 0, 0);
+DRIVER_MODULE(qpi, nexus, qpi_driver, 0, 0);
 
 static int
 qpi_pcib_probe(device_t dev)
@@ -287,12 +285,14 @@ static device_method_t qpi_pcib_methods[] = {
 	DEVMETHOD(bus_alloc_resource,	qpi_pcib_alloc_resource),
 	DEVMETHOD(bus_adjust_resource,	legacy_pcib_adjust_resource),
 	DEVMETHOD(bus_release_resource,	legacy_pcib_release_resource),
+	DEVMETHOD(bus_activate_resource, legacy_pcib_activate_resource),
+	DEVMETHOD(bus_deactivate_resource, legacy_pcib_deactivate_resource),
 #else
 	DEVMETHOD(bus_alloc_resource,	bus_generic_alloc_resource),
 	DEVMETHOD(bus_release_resource,	bus_generic_release_resource),
-#endif
 	DEVMETHOD(bus_activate_resource, bus_generic_activate_resource),
 	DEVMETHOD(bus_deactivate_resource, bus_generic_deactivate_resource),
+#endif
 	DEVMETHOD(bus_setup_intr,	bus_generic_setup_intr),
 	DEVMETHOD(bus_teardown_intr,	bus_generic_teardown_intr),
 
@@ -309,7 +309,5 @@ static device_method_t qpi_pcib_methods[] = {
 	DEVMETHOD_END
 };
 
-static devclass_t qpi_pcib_devclass;
-
 DEFINE_CLASS_0(pcib, qpi_pcib_driver, qpi_pcib_methods, 0);
-DRIVER_MODULE(pcib, qpi, qpi_pcib_driver, qpi_pcib_devclass, 0, 0);
+DRIVER_MODULE(pcib, qpi, qpi_pcib_driver, 0, 0);

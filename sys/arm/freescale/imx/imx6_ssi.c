@@ -43,7 +43,6 @@
 #include <sys/timetc.h>
 
 #include <dev/sound/pcm/sound.h>
-#include <dev/sound/chip.h>
 #include <mixer_if.h>
 
 #include <dev/ofw/openfirm.h>
@@ -433,7 +432,7 @@ static int
 find_sdma_controller(struct sc_info *sc)
 {
 	struct sdma_softc *sdma_sc;
-	phandle_t node, sdma_node;
+	phandle_t node;
 	device_t sdma_dev;
 	pcell_t dts_value[DMAS_TOTAL];
 	int len;
@@ -455,8 +454,6 @@ find_sdma_controller(struct sc_info *sc)
 
 	sc->sdma_ev_rx = dts_value[1];
 	sc->sdma_ev_tx = dts_value[5];
-
-	sdma_node = OF_node_from_xref(dts_value[0]);
 
 	sdma_sc = NULL;
 
@@ -657,17 +654,17 @@ ssi_probe(device_t dev)
 static void
 ssi_intr(void *arg)
 {
+#if 0
 	struct sc_pcminfo *scp;
-	struct sc_chinfo *ch;
 	struct sc_info *sc;
-
-	scp = arg;
+ 
+ 	scp = arg;
 	sc = scp->sc;
-	ch = &scp->chan[0];
+#endif
 
 	/* We don't use SSI interrupt */
 #if 0
-	device_printf(sc->dev, "SSI Intr 0x%08x\n",
+	device_printf(scp->sc->dev, "SSI Intr 0x%08x\n",
 	    READ4(sc, SSI_SISR));
 #endif
 }
@@ -853,7 +850,7 @@ static driver_t ssi_pcm_driver = {
 	PCM_SOFTC_SIZE,
 };
 
-DRIVER_MODULE(ssi, simplebus, ssi_pcm_driver, pcm_devclass, 0, 0);
+DRIVER_MODULE(ssi, simplebus, ssi_pcm_driver, 0, 0);
 MODULE_DEPEND(ssi, sound, SOUND_MINVER, SOUND_PREFVER, SOUND_MAXVER);
 MODULE_DEPEND(ssi, sdma, 0, 0, 0);
 MODULE_VERSION(ssi, 1);

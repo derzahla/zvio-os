@@ -454,8 +454,6 @@ static int cyapa_attach(device_t);
 static int cyapa_detach(device_t);
 static void cyapa_cdevpriv_dtor(void*);
 
-static devclass_t cyapa_devclass;
-
 static device_method_t cyapa_methods[] = {
 	/* device interface */
 	DEVMETHOD(device_probe,		cyapa_probe),
@@ -1102,7 +1100,7 @@ again:
 static void cyapafiltdetach(struct knote *);
 static int cyapafilt(struct knote *, long);
 
-static struct filterops cyapa_filtops = {
+static const struct filterops cyapa_filtops = {
 	    .f_isfd = 1,
 	    .f_detach = cyapafiltdetach,
 	    .f_event = cyapafilt
@@ -1812,7 +1810,7 @@ cyapa_fuzz(int delta, int *fuzzp)
 	return (delta);
 }
 
-DRIVER_MODULE(cyapa, iicbus, cyapa_driver, cyapa_devclass, NULL, NULL);
+DRIVER_MODULE(cyapa, iicbus, cyapa_driver, NULL, NULL);
 MODULE_DEPEND(cyapa, iicbus, IICBUS_MINVER, IICBUS_PREFVER, IICBUS_MAXVER);
 #ifdef EVDEV_SUPPORT
 MODULE_DEPEND(cyapa, evdev, 1, 1, 1);

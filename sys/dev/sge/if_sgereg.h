@@ -336,7 +336,7 @@ struct sge_type {
 };
 
 struct sge_softc {
-	struct ifnet		*sge_ifp;	/* interface info */
+	if_t			sge_ifp;	/* interface info */
 	struct resource		*sge_res;
 	int			sge_res_id;
 	int			sge_res_type;

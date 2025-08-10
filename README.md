@@ -1,5 +1,3 @@
-Forked from https://github.com/truenas/os
-
 FreeBSD Source:
 ---------------
 This is the top level of the FreeBSD source directory.
@@ -26,7 +24,7 @@ Source Roadmap:
 | contrib | Packages contributed by 3rd parties. |
 | crypto | Cryptography stuff (see [crypto/README](crypto/README)). |
 | etc | Template files for /etc. |
-| gnu | Commands and libraries under the GNU General Public License (GPL) or Lesser General Public License (LGPL).  Please see gnu/COPYING* for more information. |
+| gnu | Commands and libraries under the GNU General Public License (GPL) or Lesser General Public License (LGPL). Please see [gnu/COPYING](gnu/COPYING) and [gnu/COPYING.LIB](gnu/COPYING.LIB) for more information. |
 | include | System include files. |
 | kerberos5 | Kerberos5 (Heimdal) package. |
 | lib | System libraries. |

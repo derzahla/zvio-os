@@ -58,6 +58,7 @@ static char sccsid[] = "@(#)kdump.c	8.1 (Berkeley) 6/6/93";
 #include <sys/ktrace.h>
 #include <sys/mman.h>
 #include <sys/ioctl.h>
+#include <sys/poll.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/sysent.h>
@@ -101,6 +102,8 @@ int fetchprocinfo(struct ktr_header *, u_int *);
 u_int findabi(struct ktr_header *);
 int fread_tail(void *, int, int);
 void dumpheader(struct ktr_header *, u_int);
+void dumptimeval(struct ktr_header_v0 *kth);
+void dumptimespec(struct ktr_header *kth);
 void ktrsyscall(struct ktr_syscall *, u_int);
 void ktrsysret(struct ktr_sysret *, u_int);
 void ktrnamei(char *, int);
@@ -114,12 +117,14 @@ void ktruser(int, void *);
 void ktrcaprights(cap_rights_t *);
 void ktritimerval(struct itimerval *it);
 void ktrsockaddr(struct sockaddr *);
+void ktrsplice(struct splice *);
 void ktrstat(struct stat *);
 void ktrstruct(char *, size_t);
 void ktrcapfail(struct ktr_cap_fail *);
 void ktrfault(struct ktr_fault *);
 void ktrfaultend(struct ktr_faultend *);
 void ktrkevent(struct kevent *);
+void ktrpollfd(struct pollfd *);
 void ktrstructarray(struct ktr_struct_array *, size_t);
 void ktrbitset(char *, struct bitset *, size_t);
 void ktrsyscall_freebsd(struct ktr_syscall *ktr, register_t **resip,
@@ -132,10 +137,11 @@ void usage(void);
 #define	TIMESTAMP_RELATIVE	0x4
 
 bool decimal, fancy = true, resolv;
-static bool abiflag, suppressdata, syscallno, tail, threads;
+static bool abiflag, suppressdata, syscallno, tail, threads, cpuflag;
 static int timestamp, maxdata;
 static const char *tracefile = DEF_TRACEFILE;
 static struct ktr_header ktr_header;
+static short version;
 
 #define TIME_FORMAT	"%b %e %T %Y"
 #define eqs(s1, s2)	(strcmp((s1), (s2)) == 0)
@@ -343,13 +349,16 @@ main(int argc, char *argv[])
 
 	timestamp = TIMESTAMP_NONE;
 
-	while ((ch = getopt(argc,argv,"f:dElm:np:AHRrSsTt:")) != -1)
+	while ((ch = getopt(argc,argv,"f:cdElm:np:AHRrSsTt:")) != -1)
 		switch (ch) {
 		case 'A':
 			abiflag = true;
 			break;
 		case 'f':
 			tracefile = optarg;
+			break;
+		case 'c':
+			cpuflag = true;
 			break;
 		case 'd':
 			decimal = true;
@@ -432,19 +441,24 @@ main(int argc, char *argv[])
 	TAILQ_INIT(&trace_procs);
 	drop_logged = 0;
 	while (fread_tail(&ktr_header, sizeof(struct ktr_header), 1)) {
+		if (ktr_header.ktr_type & KTR_VERSIONED) {
+			ktr_header.ktr_type &= ~KTR_VERSIONED;
+			version = ktr_header.ktr_version;
+		} else
+			version = KTR_VERSION0;
 		if (ktr_header.ktr_type & KTR_DROP) {
 			ktr_header.ktr_type &= ~KTR_DROP;
 			if (!drop_logged && threads) {
 				printf(
-				    "%6jd %6jd %-8.*s Events dropped.\n",
-				    (intmax_t)ktr_header.ktr_pid,
+				    "%6d %6d %-8.*s Events dropped.\n",
+				    ktr_header.ktr_pid,
 				    ktr_header.ktr_tid > 0 ?
-				    (intmax_t)ktr_header.ktr_tid : 0,
+				    (lwpid_t)ktr_header.ktr_tid : 0,
 				    MAXCOMLEN, ktr_header.ktr_comm);
 				drop_logged = 1;
 			} else if (!drop_logged) {
-				printf("%6jd %-8.*s Events dropped.\n",
-				    (intmax_t)ktr_header.ktr_pid, MAXCOMLEN,
+				printf("%6d %-8.*s Events dropped.\n",
+				    ktr_header.ktr_pid, MAXCOMLEN,
 				    ktr_header.ktr_comm);
 				drop_logged = 1;
 			}
@@ -457,6 +471,9 @@ main(int argc, char *argv[])
 				errx(1, "%s", strerror(ENOMEM));
 			size = ktrlen;
 		}
+		if (version == KTR_VERSION0 &&
+		    fseek(stdin, KTR_OFFSET_V0, SEEK_CUR) < 0)
+			errx(1, "%s", strerror(errno));
 		if (ktrlen && fread_tail(m, ktrlen, 1) == 0)
 			errx(1, "data too short");
 		if (fetchprocinfo(&ktr_header, (u_int *)m) != 0)
@@ -581,15 +598,80 @@ findabi(struct ktr_header *kth)
 }
 
 void
+dumptimeval(struct ktr_header_v0 *kth)
+{
+	static struct timeval prevtime, prevtime_e;
+	struct timeval temp;
+	const char *sign;
+
+	if (timestamp & TIMESTAMP_ABSOLUTE) {
+		printf("%jd.%06ld ", (intmax_t)kth->ktr_time.tv_sec,
+		    kth->ktr_time.tv_usec);
+	}
+	if (timestamp & TIMESTAMP_ELAPSED) {
+		if (prevtime_e.tv_sec == 0)
+			prevtime_e = kth->ktr_time;
+		timersub(&kth->ktr_time, &prevtime_e, &temp);
+		printf("%jd.%06ld ", (intmax_t)temp.tv_sec,
+		    temp.tv_usec);
+	}
+	if (timestamp & TIMESTAMP_RELATIVE) {
+		if (prevtime.tv_sec == 0)
+			prevtime = kth->ktr_time;
+		if (timercmp(&kth->ktr_time, &prevtime, <)) {
+			timersub(&prevtime, &kth->ktr_time, &temp);
+			sign = "-";
+		} else {
+			timersub(&kth->ktr_time, &prevtime, &temp);
+			sign = "";
+		}
+		prevtime = kth->ktr_time;
+		printf("%s%jd.%06ld ", sign, (intmax_t)temp.tv_sec,
+		    temp.tv_usec);
+	}
+}
+
+void
+dumptimespec(struct ktr_header *kth)
+{
+	static struct timespec prevtime, prevtime_e;
+	struct timespec temp;
+	const char *sign;
+
+	if (timestamp & TIMESTAMP_ABSOLUTE) {
+		printf("%jd.%09ld ", (intmax_t)kth->ktr_time.tv_sec,
+		    kth->ktr_time.tv_nsec);
+	}
+	if (timestamp & TIMESTAMP_ELAPSED) {
+		if (prevtime_e.tv_sec == 0)
+			prevtime_e = kth->ktr_time;
+		timespecsub(&kth->ktr_time, &prevtime_e, &temp);
+		printf("%jd.%09ld ", (intmax_t)temp.tv_sec,
+		    temp.tv_nsec);
+	}
+	if (timestamp & TIMESTAMP_RELATIVE) {
+		if (prevtime.tv_sec == 0)
+			prevtime = kth->ktr_time;
+		if (timespeccmp(&kth->ktr_time, &prevtime, <)) {
+			timespecsub(&prevtime, &kth->ktr_time, &temp);
+			sign = "-";
+		} else {
+			timespecsub(&kth->ktr_time, &prevtime, &temp);
+			sign = "";
+		}
+		prevtime = kth->ktr_time;
+		printf("%s%jd.%09ld ", sign, (intmax_t)temp.tv_sec,
+		    temp.tv_nsec);
+	}
+}
+
+void
 dumpheader(struct ktr_header *kth, u_int sv_flags)
 {
 	static char unknown[64];
-	static struct timeval prevtime, prevtime_e;
-	struct timeval temp;
 	const char *abi;
 	const char *arch;
 	const char *type;
-	const char *sign;
 
 	switch (kth->ktr_type) {
 	case KTR_SYSCALL:
@@ -643,39 +725,19 @@ dumpheader(struct ktr_header *kth, u_int sv_flags)
 	 * negative tid's as 0.
 	 */
 	if (threads)
-		printf("%6jd %6jd %-8.*s ", (intmax_t)kth->ktr_pid,
-		    kth->ktr_tid > 0 ? (intmax_t)kth->ktr_tid : 0,
+		printf("%6d %6d %-8.*s ", kth->ktr_pid,
+		    kth->ktr_tid > 0 ? (lwpid_t)kth->ktr_tid : 0,
 		    MAXCOMLEN, kth->ktr_comm);
 	else
-		printf("%6jd %-8.*s ", (intmax_t)kth->ktr_pid, MAXCOMLEN,
-		    kth->ktr_comm);
+		printf("%6d %-8.*s ", kth->ktr_pid, MAXCOMLEN, kth->ktr_comm);
         if (timestamp) {
-		if (timestamp & TIMESTAMP_ABSOLUTE) {
-			printf("%jd.%06ld ", (intmax_t)kth->ktr_time.tv_sec,
-			    kth->ktr_time.tv_usec);
-		}
-		if (timestamp & TIMESTAMP_ELAPSED) {
-			if (prevtime_e.tv_sec == 0)
-				prevtime_e = kth->ktr_time;
-			timersub(&kth->ktr_time, &prevtime_e, &temp);
-			printf("%jd.%06ld ", (intmax_t)temp.tv_sec,
-			    temp.tv_usec);
-		}
-		if (timestamp & TIMESTAMP_RELATIVE) {
-			if (prevtime.tv_sec == 0)
-				prevtime = kth->ktr_time;
-			if (timercmp(&kth->ktr_time, &prevtime, <)) {
-				timersub(&prevtime, &kth->ktr_time, &temp);
-				sign = "-";
-			} else {
-				timersub(&kth->ktr_time, &prevtime, &temp);
-				sign = "";
-			}
-			prevtime = kth->ktr_time;
-			printf("%s%jd.%06ld ", sign, (intmax_t)temp.tv_sec,
-			    temp.tv_usec);
-		}
+		if (version == KTR_VERSION0)
+			dumptimeval((struct ktr_header_v0 *)kth);
+		else
+			dumptimespec(kth);
 	}
+	if (cpuflag && version > KTR_VERSION0)
+		printf("%3d ", kth->ktr_cpu);
 	printf("%s  ", type);
 	if (abiflag != 0) {
 		switch (sv_flags & SV_ABI_MASK) {
@@ -684,9 +746,6 @@ dumpheader(struct ktr_header *kth, u_int sv_flags)
 			break;
 		case SV_ABI_FREEBSD:
 			abi = "F";
-			break;
-		case SV_ABI_CLOUDABI:
-			abi = "C";
 			break;
 		default:
 			abi = "U";
@@ -735,8 +794,6 @@ syscallabi(u_int sv_flags)
 			return (SYSDECODE_ABI_LINUX32);
 #endif
 		return (SYSDECODE_ABI_LINUX);
-	case SV_ABI_CLOUDABI:
-		return (SYSDECODE_ABI_CLOUDABI64);
 	default:
 		return (SYSDECODE_ABI_UNKNOWN);
 	}
@@ -1880,6 +1937,14 @@ ktrsockaddr(struct sockaddr *sa)
 }
 
 void
+ktrsplice(struct splice *sp)
+{
+	printf("struct splice { fd=%d, max=%#jx, idle=%jd.%06jd }\n",
+	    sp->sp_fd, (uintmax_t)sp->sp_max, (intmax_t)sp->sp_idle.tv_sec,
+	    (intmax_t)sp->sp_idle.tv_usec);
+}
+
+void
 ktrstat(struct stat *statp)
 {
 	char mode[12], timestr[PATH_MAX + 4];
@@ -2067,6 +2132,13 @@ ktrstruct(char *buf, size_t buflen)
 		memcpy(set, data, datalen);
 		ktrbitset(name, set, datalen);
 		free(set);
+	} else if (strcmp(name, "splice") == 0) {
+		struct splice sp;
+
+		if (datalen != sizeof(sp))
+			goto invalid;
+		memcpy(&sp, data, datalen);
+		ktrsplice(&sp);
 	} else {
 #ifdef SYSDECODE_HAVE_LINUX
 		if (ktrstruct_linux(name, data, datalen) == false)
@@ -2081,35 +2153,74 @@ invalid:
 void
 ktrcapfail(struct ktr_cap_fail *ktr)
 {
+	union ktr_cap_data *kcd = &ktr->cap_data;
+
 	switch (ktr->cap_type) {
 	case CAPFAIL_NOTCAPABLE:
 		/* operation on fd with insufficient capabilities */
 		printf("operation requires ");
-		sysdecode_cap_rights(stdout, &ktr->cap_needed);
+		sysdecode_cap_rights(stdout, &kcd->cap_needed);
 		printf(", descriptor holds ");
-		sysdecode_cap_rights(stdout, &ktr->cap_held);
+		sysdecode_cap_rights(stdout, &kcd->cap_held);
 		break;
 	case CAPFAIL_INCREASE:
 		/* requested more capabilities than fd already has */
 		printf("attempt to increase capabilities from ");
-		sysdecode_cap_rights(stdout, &ktr->cap_held);
+		sysdecode_cap_rights(stdout, &kcd->cap_held);
 		printf(" to ");
-		sysdecode_cap_rights(stdout, &ktr->cap_needed);
+		sysdecode_cap_rights(stdout, &kcd->cap_needed);
 		break;
 	case CAPFAIL_SYSCALL:
 		/* called restricted syscall */
-		printf("disallowed system call");
+		printf("system call not allowed: ");
+		syscallname(ktr->cap_code, ktr->cap_svflags);
+		if (syscallabi(ktr->cap_svflags) == SYSDECODE_ABI_FREEBSD) {
+			switch (ktr->cap_code) {
+			case SYS_sysarch:
+				printf(", op: ");
+				print_integer_arg(sysdecode_sysarch_number,
+				    kcd->cap_int);
+				break;
+			case SYS_fcntl:
+				printf(", cmd: ");
+				print_integer_arg(sysdecode_fcntl_cmd,
+				    kcd->cap_int);
+				break;
+			}
+		}
 		break;
-	case CAPFAIL_LOOKUP:
+	case CAPFAIL_SIGNAL:
+		/* sent signal to proc other than self */
+		syscallname(ktr->cap_code, ktr->cap_svflags);
+		printf(": signal delivery not allowed: ");
+		print_integer_arg(sysdecode_signal, kcd->cap_int);
+		break;
+	case CAPFAIL_PROTO:
+		/* created socket with restricted protocol */
+		syscallname(ktr->cap_code, ktr->cap_svflags);
+		printf(": protocol not allowed: ");
+		print_integer_arg(sysdecode_ipproto, kcd->cap_int);
+		break;
+	case CAPFAIL_SOCKADDR:
+		/* unable to look up address */
+		syscallname(ktr->cap_code, ktr->cap_svflags);
+		printf(": restricted address lookup: ");
+		ktrsockaddr(&kcd->cap_sockaddr);
+		return;
+	case CAPFAIL_NAMEI:
 		/* absolute or AT_FDCWD path, ".." path, etc. */
-		printf("restricted VFS lookup");
-		break;
+		syscallname(ktr->cap_code, ktr->cap_svflags);
+		printf(": restricted VFS lookup: %s\n", kcd->cap_path);
+		return;
+	case CAPFAIL_CPUSET:
+		/* modification of an external cpuset */
+		syscallname(ktr->cap_code, ktr->cap_svflags);
+		printf(": restricted cpuset operation\n");
+		return;
 	default:
-		printf("unknown capability failure: ");
-		sysdecode_cap_rights(stdout, &ktr->cap_needed);
-		printf(" ");
-		sysdecode_cap_rights(stdout, &ktr->cap_held);
-		break;
+		syscallname(ktr->cap_code, ktr->cap_svflags);
+		printf(": unknown capability failure\n");
+		return;
 	}
 	printf("\n");
 }
@@ -2168,9 +2279,22 @@ ktrkevent(struct kevent *kev)
 }
 
 void
+ktrpollfd(struct pollfd *pfd)
+{
+
+	printf("{ fd=%d", pfd->fd);
+	printf(", events=");
+	print_mask_arg0(sysdecode_pollfd_events, pfd->events);
+	printf(", revents=");
+	print_mask_arg0(sysdecode_pollfd_events, pfd->revents);
+	printf("}");
+}
+
+void
 ktrstructarray(struct ktr_struct_array *ksa, size_t buflen)
 {
 	struct kevent kev;
+	struct pollfd pfd;
 	char *name, *data;
 	size_t namelen, datalen;
 	int i;
@@ -2204,8 +2328,8 @@ ktrstructarray(struct ktr_struct_array *ksa, size_t buflen)
 				goto bad_size;
 			memcpy(&kev, data, sizeof(kev));
 			ktrkevent(&kev);
-		} else if (strcmp(name, "kevent_freebsd11") == 0) {
-			struct kevent_freebsd11 kev11;
+		} else if (strcmp(name, "freebsd11_kevent") == 0) {
+			struct freebsd11_kevent kev11;
 
 			if (ksa->struct_size != sizeof(kev11))
 				goto bad_size;
@@ -2237,8 +2361,8 @@ ktrstructarray(struct ktr_struct_array *ksa, size_t buflen)
 #endif
 			kev.udata = (void *)(uintptr_t)kev32.udata;
 			ktrkevent(&kev);
-		} else if (strcmp(name, "kevent32_freebsd11") == 0) {
-			struct kevent32_freebsd11 kev32;
+		} else if (strcmp(name, "freebsd11_kevent32") == 0) {
+			struct freebsd11_kevent32 kev32;
 
 			if (ksa->struct_size != sizeof(kev32))
 				goto bad_size;
@@ -2252,6 +2376,11 @@ ktrstructarray(struct ktr_struct_array *ksa, size_t buflen)
 			kev.udata = (void *)(uintptr_t)kev32.udata;
 			ktrkevent(&kev);
 #endif
+		} else if (strcmp(name, "pollfd") == 0) {
+			if (ksa->struct_size != sizeof(pfd))
+				goto bad_size;
+			memcpy(&pfd, data, sizeof(pfd));
+			ktrpollfd(&pfd);
 		} else {
 			printf("<unknown structure> }\n");
 			return;

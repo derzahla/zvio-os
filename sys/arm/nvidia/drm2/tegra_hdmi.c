@@ -1273,6 +1273,12 @@ static int
 hdmi_detach(device_t dev)
 {
 	struct hdmi_softc *sc;
+	int error;
+
+	error = bus_generic_detach(dev);
+	if (error != 0)
+		return (error);
+
 	sc = device_get_softc(dev);
 
 	TEGRA_DRM_DEREGISTER_CLIENT(device_get_parent(sc->dev), sc->dev);
@@ -1295,7 +1301,7 @@ hdmi_detach(device_t dev)
 		bus_release_resource(dev, SYS_RES_IRQ, 0, sc->irq_res);
 	if (sc->mem_res != NULL)
 		bus_release_resource(dev, SYS_RES_MEMORY, 0, sc->mem_res);
-	return (bus_generic_detach(dev));
+	return (0);
 }
 
 static device_method_t tegra_hdmi_methods[] = {
@@ -1311,8 +1317,6 @@ static device_method_t tegra_hdmi_methods[] = {
 	DEVMETHOD_END
 };
 
-static devclass_t tegra_hdmi_devclass;
 DEFINE_CLASS_0(tegra_hdmi, tegra_hdmi_driver, tegra_hdmi_methods,
     sizeof(struct hdmi_softc));
-DRIVER_MODULE(tegra_hdmi, host1x, tegra_hdmi_driver,
-tegra_hdmi_devclass, 0, 0);
+DRIVER_MODULE(tegra_hdmi, host1x, tegra_hdmi_driver, 0, 0);

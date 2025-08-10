@@ -758,7 +758,7 @@ nvlist_descriptors(const nvlist_t *nvl, size_t *nitemsp)
 	int *fds;
 
 	nitems = nvlist_ndescriptors(nvl);
-	fds = nv_malloc(sizeof(fds[0]) * (nitems + 1));
+	fds = nv_calloc(nitems + 1, sizeof(fds[0]));
 	if (fds == NULL)
 		return (NULL);
 	if (nitems > 0)
@@ -1029,6 +1029,10 @@ static bool
 nvlist_check_header(struct nvlist_header *nvlhdrp)
 {
 
+	if (nvlhdrp->nvlh_size > SIZE_MAX - sizeof(*nvlhdrp)) {
+		ERRNO_SET(EINVAL);
+		return (false);
+	}
 	if (nvlhdrp->nvlh_magic != NVLIST_HEADER_MAGIC) {
 		ERRNO_SET(EINVAL);
 		return (false);
@@ -1277,10 +1281,16 @@ nvlist_recv(int sock, int flags)
 	struct nvlist_header nvlhdr;
 	nvlist_t *nvl, *ret;
 	unsigned char *buf;
-	size_t nfds, size, i;
-	int *fds;
+	size_t nfds, size, i, offset;
+	int *fds, soflags, sotype;
+	socklen_t solen;
 
-	if (buf_recv(sock, &nvlhdr, sizeof(nvlhdr)) == -1)
+	solen = sizeof(sotype);
+	if (getsockopt(sock, SOL_SOCKET, SO_TYPE, &sotype, &solen) != 0)
+		return (NULL);
+
+	soflags = sotype == SOCK_DGRAM ? MSG_PEEK : 0;
+	if (buf_recv(sock, &nvlhdr, sizeof(nvlhdr), soflags) == -1)
 		return (NULL);
 
 	if (!nvlist_check_header(&nvlhdr))
@@ -1293,16 +1303,21 @@ nvlist_recv(int sock, int flags)
 	if (buf == NULL)
 		return (NULL);
 
-	memcpy(buf, &nvlhdr, sizeof(nvlhdr));
-
 	ret = NULL;
 	fds = NULL;
 
-	if (buf_recv(sock, buf + sizeof(nvlhdr), size - sizeof(nvlhdr)) == -1)
+	if (sotype == SOCK_DGRAM)
+		offset = 0;
+	else {
+		memcpy(buf, &nvlhdr, sizeof(nvlhdr));
+		offset = sizeof(nvlhdr);
+	}
+
+	if (buf_recv(sock, buf + offset, size - offset, 0) == -1)
 		goto out;
 
 	if (nfds > 0) {
-		fds = nv_malloc(nfds * sizeof(fds[0]));
+		fds = nv_calloc(nfds, sizeof(fds[0]));
 		if (fds == NULL)
 			goto out;
 		if (fd_recv(sock, fds, nfds) == -1)

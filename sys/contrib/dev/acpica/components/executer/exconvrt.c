@@ -8,7 +8,7 @@
  *
  * 1. Copyright Notice
  *
- * Some or all of this work - Copyright (c) 1999 - 2020, Intel Corp.
+ * Some or all of this work - Copyright (c) 1999 - 2022, Intel Corp.
  * All rights reserved.
  *
  * 2. License
@@ -215,9 +215,6 @@ AcpiExConvertToInteger (
 
         Pointer = ObjDesc->Buffer.Pointer;
         Count   = ObjDesc->Buffer.Length;
-        break;
-
-    case ACPI_TYPE_PACKAGE:
         break;
 
     default:

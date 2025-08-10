@@ -1,6 +1,8 @@
 
 .include <src.opts.mk>
 
+PACKAGE=	elftoolchain
+
 ELFTCDIR=	${SRCTOP}/contrib/elftoolchain
 NMDIR=		${ELFTCDIR}/nm
 

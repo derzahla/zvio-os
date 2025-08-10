@@ -25,7 +25,7 @@
 #
 
 # PROVIDE: netif
-# REQUIRE: FILESYSTEMS iovctl serial sppp sysctl
+# REQUIRE: FILESYSTEMS iovctl serial sysctl
 # REQUIRE: hostid
 # KEYWORD: nojailvnet
 
@@ -151,7 +151,7 @@ vnet_down()
 
 # netif_common routine
 #	Common configuration subroutine for network interfaces. This
-#	routine takes all the preparatory steps needed for configuriing
+#	routine takes all the preparatory steps needed for configuring
 #	an interface and then calls $routine.
 netif_common()
 {
@@ -214,7 +214,7 @@ netif_common()
 		esac
 		if ${_func} ${ifn} $2; then
 			_ok="${_ok} ${ifn}"
-			if ipv6if ${ifn}; then
+			if ipv6if ${ifn} && [ "${ifn}" != "lo0" ]; then
 				_dadwait=1
 			fi
 		else

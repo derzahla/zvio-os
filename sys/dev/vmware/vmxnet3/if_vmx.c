@@ -206,8 +206,7 @@ static driver_t vmxnet3_driver = {
 	"vmx", vmxnet3_methods, sizeof(struct vmxnet3_softc)
 };
 
-static devclass_t vmxnet3_devclass;
-DRIVER_MODULE(vmx, pci, vmxnet3_driver, vmxnet3_devclass, 0, 0);
+DRIVER_MODULE(vmx, pci, vmxnet3_driver, 0, 0);
 IFLIB_PNP_INFO(pci, vmx, vmxnet3_vendor_info_array);
 MODULE_VERSION(vmx, 2);
 
@@ -541,12 +540,10 @@ vmxnet3_free_irqs(struct vmxnet3_softc *sc)
 static int
 vmxnet3_attach_post(if_ctx_t ctx)
 {
-	device_t dev;
 	if_softc_ctx_t scctx;
 	struct vmxnet3_softc *sc;
 	int error;
 
-	dev = iflib_get_dev(ctx);
 	scctx = iflib_get_softc_ctx(ctx);
 	sc = iflib_get_softc(ctx);
 
@@ -1048,7 +1045,6 @@ static void
 vmxnet3_init_shared_data(struct vmxnet3_softc *sc)
 {
 	struct vmxnet3_driver_shared *ds;
-	if_shared_ctx_t sctx;
 	if_softc_ctx_t scctx;
 	struct vmxnet3_txqueue *txq;
 	struct vmxnet3_txq_shared *txs;
@@ -1057,7 +1053,6 @@ vmxnet3_init_shared_data(struct vmxnet3_softc *sc)
 	int i;
 
 	ds = sc->vmx_ds;
-	sctx = sc->vmx_sctx;
 	scctx = sc->vmx_scctx;
 
 	/*
@@ -1158,7 +1153,6 @@ vmxnet3_reinit_rss_shared_data(struct vmxnet3_softc *sc)
 	    0x96, 0xa6, 0x9f, 0x8f, 0x9e, 0x8c, 0x90, 0xc9,
 	};
 
-	struct vmxnet3_driver_shared *ds;
 	if_softc_ctx_t scctx;
 	struct vmxnet3_rss_shared *rss;
 #ifdef RSS
@@ -1166,7 +1160,6 @@ vmxnet3_reinit_rss_shared_data(struct vmxnet3_softc *sc)
 #endif
 	int i;
 
-	ds = sc->vmx_ds;
 	scctx = sc->vmx_scctx;
 	rss = sc->vmx_rss;
 
@@ -1204,7 +1197,7 @@ vmxnet3_reinit_rss_shared_data(struct vmxnet3_softc *sc)
 static void
 vmxnet3_reinit_shared_data(struct vmxnet3_softc *sc)
 {
-	struct ifnet *ifp;
+	if_t ifp;
 	struct vmxnet3_driver_shared *ds;
 	if_softc_ctx_t scctx;
 
@@ -1212,16 +1205,16 @@ vmxnet3_reinit_shared_data(struct vmxnet3_softc *sc)
 	ds = sc->vmx_ds;
 	scctx = sc->vmx_scctx;
 
-	ds->mtu = ifp->if_mtu;
+	ds->mtu = if_getmtu(ifp);
 	ds->ntxqueue = scctx->isc_ntxqsets;
 	ds->nrxqueue = scctx->isc_nrxqsets;
 
 	ds->upt_features = 0;
-	if (ifp->if_capenable & (IFCAP_RXCSUM | IFCAP_RXCSUM_IPV6))
+	if (if_getcapenable(ifp) & (IFCAP_RXCSUM | IFCAP_RXCSUM_IPV6))
 		ds->upt_features |= UPT1_F_CSUM;
-	if (ifp->if_capenable & IFCAP_VLAN_HWTAGGING)
+	if (if_getcapenable(ifp) & IFCAP_VLAN_HWTAGGING)
 		ds->upt_features |= UPT1_F_VLAN;
-	if (ifp->if_capenable & IFCAP_LRO)
+	if (if_getcapenable(ifp) & IFCAP_LRO)
 		ds->upt_features |= UPT1_F_LRO;
 
 	if (sc->vmx_flags & VMXNET3_FLAG_RSS) {
@@ -1731,13 +1724,9 @@ static void
 vmxnet3_isc_rxd_flush(void *vsc, uint16_t rxqid, uint8_t flid, qidx_t pidx)
 {
 	struct vmxnet3_softc *sc;
-	struct vmxnet3_rxqueue *rxq;
-	struct vmxnet3_rxring *rxr;
 	bus_size_t r;
 
 	sc = vsc;
-	rxq = &sc->vmx_rxq[rxqid];
-	rxr = &rxq->vxrxq_cmd_ring[flid];
 
 	if (flid == 0)
 		r = VMXNET3_BAR0_RXH1(rxqid);
@@ -1935,13 +1924,13 @@ vmxnet3_enable_device(struct vmxnet3_softc *sc)
 static void
 vmxnet3_reinit_rxfilters(struct vmxnet3_softc *sc)
 {
-	struct ifnet *ifp;
+	if_t ifp;
 
 	ifp = sc->vmx_ifp;
 
 	vmxnet3_set_rxfilter(sc, if_getflags(ifp));
 
-	if (ifp->if_capenable & IFCAP_VLAN_HWFILTER)
+	if (if_getcapenable(ifp) & IFCAP_VLAN_HWFILTER)
 		bcopy(sc->vmx_vlan_filter, sc->vmx_ds->vlan_filter,
 		    sizeof(sc->vmx_ds->vlan_filter));
 	else
@@ -1958,7 +1947,7 @@ vmxnet3_init(if_ctx_t ctx)
 	sc = iflib_get_softc(ctx);
 
 	/* Use the current MAC address. */
-	bcopy(IF_LLADDR(sc->vmx_ifp), sc->vmx_lladdr, ETHER_ADDR_LEN);
+	bcopy(if_getlladdr(sc->vmx_ifp), sc->vmx_lladdr, ETHER_ADDR_LEN);
 	vmxnet3_set_lladdr(sc);
 
 	vmxnet3_reinit_shared_data(sc);
@@ -2127,7 +2116,7 @@ vmxnet3_hash_maddr(void *arg, struct sockaddr_dl *sdl, u_int count)
 static void
 vmxnet3_set_rxfilter(struct vmxnet3_softc *sc, int flags)
 {
-	struct ifnet *ifp;
+	if_t ifp;
 	struct vmxnet3_driver_shared *ds;
 	u_int mode;
 

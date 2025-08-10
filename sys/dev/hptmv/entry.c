@@ -96,10 +96,8 @@ static driver_t hpt_pci_driver = {
 	sizeof(IAL_ADAPTER_T)
 };
 
-static devclass_t	hpt_devclass;
-
-#define __DRIVER_MODULE(p1, p2, p3, p4, p5, p6) DRIVER_MODULE(p1, p2, p3, p4, p5, p6)
-__DRIVER_MODULE(PROC_DIR_NAME, pci, hpt_pci_driver, hpt_devclass, 0, 0);
+#define __DRIVER_MODULE(p1, p2, p3, p4, p5) DRIVER_MODULE(p1, p2, p3, p4, p5)
+__DRIVER_MODULE(PROC_DIR_NAME, pci, hpt_pci_driver, 0, 0);
 MODULE_DEPEND(PROC_DIR_NAME, cam, 1, 1, 1);
 
 #define ccb_ccb_ptr spriv_ptr0
@@ -2082,10 +2080,7 @@ hpt_detach(device_t dev)
 static void
 hpt_poll(struct cam_sim *sim)
 {
-	IAL_ADAPTER_T *pAdapter;
 
-	pAdapter = cam_sim_softc(sim);
-	
 	hpt_intr_locked((void *)cam_sim_softc(sim));
 }
 
@@ -2160,7 +2155,6 @@ hpt_shutdown(device_t dev)
 	
 		pAdapter = device_get_softc(dev);
 
-		EVENTHANDLER_DEREGISTER(shutdown_final, pAdapter->eh);
 		mtx_lock(&pAdapter->lock);
 		FlushAdapter(pAdapter);
 		mtx_unlock(&pAdapter->lock);

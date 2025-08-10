@@ -1,4 +1,5 @@
 
+PACKAGE=	console-tools
 PROG=	vidcontrol
 SRCS=	vidcontrol.c decode.c
 

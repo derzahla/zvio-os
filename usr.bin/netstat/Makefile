@@ -62,6 +62,12 @@ LIBADD+=	netgraph
 CFLAGS+=-DNETGRAPH
 .endif
 
+.if ${MK_NETLINK_SUPPORT} != "no"
+SRCS+=	route_netlink.c
+.else
+CFLAGS+=-DWITHOUT_NETLINK
+.endif
+
 .if ${MK_JAIL} != "no" && !defined(RESCUE)
 CFLAGS+= -DJAIL
 LIBADD+= jail

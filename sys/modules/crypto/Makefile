@@ -12,8 +12,6 @@ LIBSODIUM=${SRCTOP}/sys/contrib/libsodium/src/libsodium
 .PATH:	${SRCTOP}/sys/crypto/blake2
 .PATH:	${SRCTOP}/sys/crypto/chacha20
 .PATH:	${SRCTOP}/sys/contrib/libb2
-.PATH:	${LIBSODIUM}/crypto_aead/chacha20poly1305/sodium
-.PATH:	${LIBSODIUM}/crypto_aead/xchacha20poly1305/sodium
 .PATH:	${LIBSODIUM}/crypto_core/ed25519/ref10
 .PATH:	${LIBSODIUM}/crypto_core/hchacha20
 .PATH:	${LIBSODIUM}/crypto_onetimeauth/poly1305
@@ -27,7 +25,10 @@ LIBSODIUM=${SRCTOP}/sys/contrib/libsodium/src/libsodium
 
 KMOD	= crypto
 SRCS	= crypto.c cryptodev_if.c
-SRCS	+= criov.c cryptosoft.c xform.c
+SRCS	+= criov.c cryptosoft.c
+SRCS	+= xform_aes_cbc.c xform_aes_icm.c xform_aes_xts.c xform_cml.c
+SRCS	+= xform_deflate.c xform_gmac.c xform_null.c xform_rmd160.c
+SRCS	+= xform_sha1.c xform_sha2.c
 SRCS	+= cryptodeflate.c rmd160.c rijndael-alg-fst.c rijndael-api.c rijndael-api-fst.c
 SRCS	+= camellia.c camellia-api.c
 SRCS	+= des_ecb.c des_enc.c des_setkey.c
@@ -60,7 +61,6 @@ CWARNFLAGS.blake2s-ref.c	+= -Wno-cast-qual -Wno-unused-function
 SRCS	+= chacha.c
 SRCS	+= chacha-sw.c
 SRCS	+= chacha20_poly1305.c
-CFLAGS.chacha20_poly1305.c	+= -I${LIBSODIUM_INC} -I${LIBSODIUM_COMPAT}
 
 LIBSODIUM_INC=${LIBSODIUM}/include
 LIBSODIUM_COMPAT=${SRCTOP}/sys/crypto/libsodium
@@ -68,10 +68,6 @@ SRCS	+= xform_chacha20_poly1305.c
 CFLAGS.xform_chacha20_poly1305.c+= -I${LIBSODIUM_INC} -I${LIBSODIUM_COMPAT}
 SRCS	+= xform_poly1305.c
 CFLAGS.xform_poly1305.c		+= -I${LIBSODIUM_INC} -I${LIBSODIUM_COMPAT}
-SRCS	+= aead_chacha20poly1305.c
-CFLAGS.aead_chacha20poly1305.c	+= -I${LIBSODIUM_INC}/sodium -I${LIBSODIUM_COMPAT}
-SRCS	+= aead_xchacha20poly1305.c
-CFLAGS.aead_xchacha20poly1305.c	+= -I${LIBSODIUM_INC}/sodium -I${LIBSODIUM_COMPAT}
 SRCS	+= ed25519_ref10.c
 CFLAGS.ed25519_ref10.c		+= -I${LIBSODIUM_INC}/sodium -I${LIBSODIUM_COMPAT}
 CWARNFLAGS.ed25519_ref10.c	+= -Wno-unused-function
@@ -101,7 +97,6 @@ SRCS	+= curve25519.c
 CFLAGS.curve25519.c		+= -I${LIBSODIUM_INC} -I${LIBSODIUM_COMPAT}
 
 SRCS	+= opt_param.h cryptodev_if.h bus_if.h device_if.h
-SRCS	+= opt_compat.h
 SRCS	+= opt_ddb.h
 SRCS	+= cbc_mac.c
 SRCS	+= xform_cbc_mac.c

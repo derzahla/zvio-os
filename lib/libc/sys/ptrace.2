@@ -830,7 +830,7 @@ value.
 If the system call completed in an unusual fashion,
 .Va sr_error
 is set to a negative value:
-.Bl -tag -width Dv EJUSTRETURN -compact
+.Bl -tag -width EJUSTRETURN -compact
 .It Dv ERESTART
 System call will be restarted.
 .It Dv EJUSTRETURN
@@ -1405,6 +1405,17 @@ above.
 .Dv PT_VM_ENTRY
 previously returned the last entry of the memory map.
 No more entries exist.
+.El
+.It Bq Er ENOMEM
+.Bl -bullet -compact
+.It
+A
+.Dv PT_READ_I,
+.Dv PT_READ_D,
+.Dv PT_WRITE_I, or
+.Dv PT_WRITE_D
+request attempted to access an invalid address, or a memory allocation failure
+occurred when accessing process memory.
 .El
 .It Bq Er ENAMETOOLONG
 .Bl -bullet -compact

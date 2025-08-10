@@ -204,7 +204,7 @@ static device_method_t vtpci_modern_methods[] = {
 	/* Bus interface. */
 	DEVMETHOD(bus_driver_added,		vtpci_modern_driver_added),
 	DEVMETHOD(bus_child_detached,		vtpci_modern_child_detached),
-	DEVMETHOD(bus_child_pnpinfo_str,	virtio_child_pnpinfo_str),
+	DEVMETHOD(bus_child_pnpinfo,		virtio_child_pnpinfo),
 	DEVMETHOD(bus_read_ivar,		vtpci_modern_read_ivar),
 	DEVMETHOD(bus_write_ivar,		vtpci_modern_write_ivar),
 
@@ -240,15 +240,11 @@ static driver_t vtpci_modern_driver = {
 	.size = sizeof(struct vtpci_modern_softc)
 };
 
-devclass_t vtpci_modern_devclass;
-
-DRIVER_MODULE(virtio_pci_modern, pci, vtpci_modern_driver,
-    vtpci_modern_devclass, 0, 0);
+DRIVER_MODULE(virtio_pci_modern, pci, vtpci_modern_driver, 0, 0);
 
 static int
 vtpci_modern_probe(device_t dev)
 {
-	char desc[64];
 	const char *name;
 	uint16_t devid;
 
@@ -273,8 +269,7 @@ vtpci_modern_probe(device_t dev)
 	if (name == NULL)
 		name = "Unknown";
 
-	snprintf(desc, sizeof(desc), "VirtIO PCI (modern) %s adapter", name);
-	device_set_desc_copy(dev, desc);
+	device_set_descf(dev, "VirtIO PCI (modern) %s adapter", name);
 
 	return (BUS_PROBE_DEFAULT);
 }

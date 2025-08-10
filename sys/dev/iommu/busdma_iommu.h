@@ -53,6 +53,9 @@ struct bus_dmamap_iommu {
 	bool locked;
 	bool cansleep;
 	int flags;
+#ifdef KMSAN
+	struct memdesc kmsan_mem;
+#endif
 };
 
 #define	IOMMU_DMAMAP_INIT(map)		mtx_init(&(map)->lock, \

@@ -317,7 +317,7 @@ fsl_sata_probe(device_t dev)
 	    !ofw_bus_is_compatible(dev, "fsl,pq-sata"))
 		return (ENXIO);
 
-	device_set_desc_copy(dev, "Freescale Integrated SATA Controller");
+	device_set_desc(dev, "Freescale Integrated SATA Controller");
 	return (BUS_PROBE_DEFAULT);
 }
 
@@ -353,9 +353,8 @@ fsl_sata_attach(device_t dev)
 	}
 	ch->r_mid = 0;
 	if (!(ch->r_mem = bus_alloc_resource_any(dev, SYS_RES_MEMORY,
-	    &ch->r_mid, RF_ACTIVE)))
+	    &ch->r_mid, RF_ACTIVE | RF_LITTLEENDIAN)))
 		return (ENXIO);
-	rman_set_bustag(ch->r_mem, &bs_le_tag);
 	fsl_sata_dmainit(dev);
 	fsl_sata_slotsalloc(dev);
 	fsl_sata_init(dev);
@@ -542,7 +541,6 @@ fsl_sata_resume(device_t dev)
 	return (0);
 }
 
-devclass_t fsl_satach_devclass;
 static device_method_t fsl_satach_methods[] = {
 	DEVMETHOD(device_probe,     fsl_sata_probe),
 	DEVMETHOD(device_attach,    fsl_sata_attach),
@@ -551,12 +549,14 @@ static device_method_t fsl_satach_methods[] = {
 	DEVMETHOD(device_resume,    fsl_sata_resume),
 	DEVMETHOD_END
 };
+
 static driver_t fsl_satach_driver = {
 	"fslsata",
 	fsl_satach_methods,
 	sizeof(struct fsl_sata_channel)
 };
-DRIVER_MODULE(fsl_satach, simplebus, fsl_satach_driver, fsl_satach_devclass, NULL, NULL);
+
+DRIVER_MODULE(fsl_satach, simplebus, fsl_satach_driver, NULL, NULL);
 
 struct fsl_sata_dc_cb_args {
 	bus_addr_t maddr;
@@ -1868,7 +1868,7 @@ fsl_sataaction(struct cam_sim *sim, union ccb *ccb)
 		cpi->transport_version = XPORT_VERSION_UNSPECIFIED;
 		cpi->protocol = PROTO_ATA;
 		cpi->protocol_version = PROTO_VERSION_UNSPECIFIED;
-		cpi->maxio = maxphys;
+		cpi->maxio = (FSL_SATA_SG_ENTRIES - 1) * PAGE_SIZE;
 		cpi->ccb_h.status = CAM_REQ_CMP;
 		break;
 	}

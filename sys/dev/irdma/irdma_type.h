@@ -985,6 +985,10 @@ struct irdma_aeqe_info {
 	bool in_rdrsp_wr:1;
 	bool out_rdrsp:1;
 	bool aeqe_overflow:1;
+	/* This flag is used to determine if we should pass the rq tail
+	 * in the QP context for FW/HW. It is set when ae_src is rq for GEN1/GEN2
+	 * And additionally set for inbound atomic, read and write for GEN3
+	 */
 	bool err_rq_idx_valid:1;
 	u8 q2_data_written;
 	u8 ae_src;

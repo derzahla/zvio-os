@@ -132,17 +132,17 @@ static void lge_rxeoc(struct lge_softc *);
 static void lge_txeof(struct lge_softc *);
 static void lge_intr(void *);
 static void lge_tick(void *);
-static void lge_start(struct ifnet *);
-static void lge_start_locked(struct ifnet *);
-static int lge_ioctl(struct ifnet *, u_long, caddr_t);
+static void lge_start(if_t);
+static void lge_start_locked(if_t);
+static int lge_ioctl(if_t, u_long, caddr_t);
 static void lge_init(void *);
 static void lge_init_locked(struct lge_softc *);
 static void lge_stop(struct lge_softc *);
 static void lge_watchdog(struct lge_softc *);
 static int lge_shutdown(device_t);
-static int lge_ifmedia_upd(struct ifnet *);
-static void lge_ifmedia_upd_locked(struct ifnet *);
-static void lge_ifmedia_sts(struct ifnet *, struct ifmediareq *);
+static int lge_ifmedia_upd(if_t);
+static void lge_ifmedia_upd_locked(if_t);
+static void lge_ifmedia_sts(if_t, struct ifmediareq *);
 
 static void lge_eeprom_getword(struct lge_softc *, int, u_int16_t *);
 static void lge_read_eeprom(struct lge_softc *, caddr_t, int, int, int);
@@ -185,10 +185,8 @@ static driver_t lge_driver = {
 	sizeof(struct lge_softc)
 };
 
-static devclass_t lge_devclass;
-
-DRIVER_MODULE(lge, pci, lge_driver, lge_devclass, 0, 0);
-DRIVER_MODULE(miibus, lge, miibus_driver, miibus_devclass, 0, 0);
+DRIVER_MODULE(lge, pci, lge_driver, 0, 0);
+DRIVER_MODULE(miibus, lge, miibus_driver, 0, 0);
 MODULE_DEPEND(lge, pci, 1, 1, 1);
 MODULE_DEPEND(lge, ether, 1, 1, 1);
 MODULE_DEPEND(lge, miibus, 1, 1, 1);
@@ -368,7 +366,7 @@ lge_hash_maddr(void *arg, struct sockaddr_dl *sdl, u_int count)
 static void
 lge_setmulti(struct lge_softc *sc)
 {
-	struct ifnet		*ifp;
+	if_t			ifp;
 	uint32_t hashes[2] = { 0, 0 };
 
 	ifp = sc->lge_ifp;
@@ -377,7 +375,7 @@ lge_setmulti(struct lge_softc *sc)
 	/* Make sure multicast hash table is enabled. */
 	CSR_WRITE_4(sc, LGE_MODE1, LGE_MODE1_SETRST_CTL1|LGE_MODE1_RX_MCAST);
 
-	if (ifp->if_flags & IFF_ALLMULTI || ifp->if_flags & IFF_PROMISC) {
+	if (if_getflags(ifp) & IFF_ALLMULTI || if_getflags(ifp) & IFF_PROMISC) {
 		CSR_WRITE_4(sc, LGE_MAR0, 0xFFFFFFFF);
 		CSR_WRITE_4(sc, LGE_MAR1, 0xFFFFFFFF);
 		return;
@@ -449,7 +447,7 @@ lge_attach(device_t dev)
 {
 	u_char			eaddr[ETHER_ADDR_LEN];
 	struct lge_softc	*sc;
-	struct ifnet		*ifp = NULL;
+	if_t			ifp = NULL;
 	int			error = 0, rid;
 
 	sc = device_get_softc(dev);
@@ -514,20 +512,15 @@ lge_attach(device_t dev)
 	}
 
 	ifp = sc->lge_ifp = if_alloc(IFT_ETHER);
-	if (ifp == NULL) {
-		device_printf(dev, "can not if_alloc()\n");
-		error = ENOSPC;
-		goto fail;
-	}
-	ifp->if_softc = sc;
+	if_setsoftc(ifp, sc);
 	if_initname(ifp, device_get_name(dev), device_get_unit(dev));
-	ifp->if_flags = IFF_BROADCAST | IFF_SIMPLEX | IFF_MULTICAST;
-	ifp->if_ioctl = lge_ioctl;
-	ifp->if_start = lge_start;
-	ifp->if_init = lge_init;
-	ifp->if_snd.ifq_maxlen = LGE_TX_LIST_CNT - 1;
-	ifp->if_capabilities = IFCAP_RXCSUM;
-	ifp->if_capenable = ifp->if_capabilities;
+	if_setflags(ifp, IFF_BROADCAST | IFF_SIMPLEX | IFF_MULTICAST);
+	if_setioctlfn(ifp, lge_ioctl);
+	if_setstartfn(ifp, lge_start);
+	if_setinitfn(ifp, lge_init);
+	if_setsendqlen(ifp, LGE_TX_LIST_CNT - 1);
+	if_setcapabilities(ifp, IFCAP_RXCSUM);
+	if_setcapenable(ifp, if_getcapabilities(ifp));
 
 	if (CSR_READ_4(sc, LGE_GMIIMODE) & LGE_GMIIMODE_PCSENH)
 		sc->lge_pcs = 1;
@@ -578,7 +571,7 @@ static int
 lge_detach(device_t dev)
 {
 	struct lge_softc	*sc;
-	struct ifnet		*ifp;
+	if_t			ifp;
 
 	sc = device_get_softc(dev);
 	ifp = sc->lge_ifp;
@@ -857,7 +850,7 @@ static void
 lge_rxeof(struct lge_softc *sc, int cnt)
 {
         struct mbuf		*m;
-        struct ifnet		*ifp;
+        if_t ifp;
 	struct lge_rx_desc	*cur_rx;
 	int			c, i, total_len = 0;
 	u_int32_t		rxsts, rxctl;
@@ -926,7 +919,7 @@ lge_rxeof(struct lge_softc *sc, int cnt)
 		}
 
 		LGE_UNLOCK(sc);
-		(*ifp->if_input)(ifp, m);
+		if_input(ifp, m);
 		LGE_LOCK(sc);
 	}
 
@@ -938,10 +931,10 @@ lge_rxeof(struct lge_softc *sc, int cnt)
 static void
 lge_rxeoc(struct lge_softc *sc)
 {
-	struct ifnet		*ifp;
+	if_t			ifp;
 
 	ifp = sc->lge_ifp;
-	ifp->if_drv_flags &= ~IFF_DRV_RUNNING;
+	if_setdrvflagbits(ifp, 0, IFF_DRV_RUNNING);
 	lge_init_locked(sc);
 	return;
 }
@@ -955,7 +948,7 @@ static void
 lge_txeof(struct lge_softc *sc)
 {
 	struct lge_tx_desc	*cur_tx = NULL;
-	struct ifnet		*ifp;
+	if_t			ifp;
 	u_int32_t		idx, txdone;
 
 	ifp = sc->lge_ifp;
@@ -988,7 +981,7 @@ lge_txeof(struct lge_softc *sc)
 	sc->lge_cdata.lge_tx_cons = idx;
 
 	if (cur_tx != NULL)
-		ifp->if_drv_flags &= ~IFF_DRV_OACTIVE;
+		if_setdrvflagbits(ifp, 0, IFF_DRV_OACTIVE);
 
 	return;
 }
@@ -998,7 +991,7 @@ lge_tick(void *xsc)
 {
 	struct lge_softc	*sc;
 	struct mii_data		*mii;
-	struct ifnet		*ifp;
+	if_t			ifp;
 
 	sc = xsc;
 	ifp = sc->lge_ifp;
@@ -1019,7 +1012,7 @@ lge_tick(void *xsc)
 		  	    (IFM_SUBTYPE(mii->mii_media_active) == IFM_1000_SX||
 			    IFM_SUBTYPE(mii->mii_media_active) == IFM_1000_T))
 				device_printf(sc->lge_dev, "gigabit link up\n");
-			if (ifp->if_snd.ifq_head != NULL)
+			if (!if_sendq_empty(ifp))
 				lge_start_locked(ifp);
 		}
 	}
@@ -1035,7 +1028,7 @@ static void
 lge_intr(void *arg)
 {
 	struct lge_softc	*sc;
-	struct ifnet		*ifp;
+	if_t			ifp;
 	u_int32_t		status;
 
 	sc = arg;
@@ -1043,7 +1036,7 @@ lge_intr(void *arg)
 	LGE_LOCK(sc);
 
 	/* Suppress unwanted interrupts */
-	if (!(ifp->if_flags & IFF_UP)) {
+	if (!(if_getflags(ifp) & IFF_UP)) {
 		lge_stop(sc);
 		LGE_UNLOCK(sc);
 		return;
@@ -1079,7 +1072,7 @@ lge_intr(void *arg)
 	/* Re-enable interrupts. */
 	CSR_WRITE_4(sc, LGE_IMR, LGE_IMR_SETRST_CTL0|LGE_IMR_INTR_ENB);
 
-	if (ifp->if_snd.ifq_head != NULL)
+	if (!if_sendq_empty(ifp))
 		lge_start_locked(ifp);
 
 	LGE_UNLOCK(sc);
@@ -1139,44 +1132,44 @@ lge_encap(struct lge_softc *sc, struct mbuf *m_head, u_int32_t *txidx)
  */
 
 static void
-lge_start(struct ifnet *ifp)
+lge_start(if_t ifp)
 {
 	struct lge_softc	*sc;
 
-	sc = ifp->if_softc;
+	sc = if_getsoftc(ifp);
 	LGE_LOCK(sc);
 	lge_start_locked(ifp);
 	LGE_UNLOCK(sc);
 }
 
 static void
-lge_start_locked(struct ifnet *ifp)
+lge_start_locked(if_t ifp)
 {
 	struct lge_softc	*sc;
 	struct mbuf		*m_head = NULL;
 	u_int32_t		idx;
 
-	sc = ifp->if_softc;
+	sc = if_getsoftc(ifp);
 
 	if (!sc->lge_link)
 		return;
 
 	idx = sc->lge_cdata.lge_tx_prod;
 
-	if (ifp->if_drv_flags & IFF_DRV_OACTIVE)
+	if (if_getdrvflags(ifp) & IFF_DRV_OACTIVE)
 		return;
 
 	while(sc->lge_ldata->lge_tx_list[idx].lge_mbuf == NULL) {
 		if (CSR_READ_1(sc, LGE_TXCMDFREE_8BIT) == 0)
 			break;
 
-		IF_DEQUEUE(&ifp->if_snd, m_head);
+		m_head = if_dequeue(ifp);
 		if (m_head == NULL)
 			break;
 
 		if (lge_encap(sc, m_head, &idx)) {
-			IF_PREPEND(&ifp->if_snd, m_head);
-			ifp->if_drv_flags |= IFF_DRV_OACTIVE;
+			if_sendq_prepend(ifp, m_head);
+			if_setdrvflagbits(ifp, IFF_DRV_OACTIVE, 0);
 			break;
 		}
 
@@ -1210,10 +1203,10 @@ lge_init(void *xsc)
 static void
 lge_init_locked(struct lge_softc *sc)
 {
-	struct ifnet		*ifp = sc->lge_ifp;
+	if_t			ifp = sc->lge_ifp;
 
 	LGE_LOCK_ASSERT(sc);
-	if (ifp->if_drv_flags & IFF_DRV_RUNNING)
+	if (if_getdrvflags(ifp) & IFF_DRV_RUNNING)
 		return;
 
 	/*
@@ -1223,8 +1216,8 @@ lge_init_locked(struct lge_softc *sc)
 	lge_reset(sc);
 
 	/* Set MAC address */
-	CSR_WRITE_4(sc, LGE_PAR0, *(u_int32_t *)(&IF_LLADDR(sc->lge_ifp)[0]));
-	CSR_WRITE_4(sc, LGE_PAR1, *(u_int32_t *)(&IF_LLADDR(sc->lge_ifp)[4]));
+	CSR_WRITE_4(sc, LGE_PAR0, *(u_int32_t *)(&if_getlladdr(sc->lge_ifp)[0]));
+	CSR_WRITE_4(sc, LGE_PAR1, *(u_int32_t *)(&if_getlladdr(sc->lge_ifp)[4]));
 
 	/* Init circular RX list. */
 	if (lge_list_rx_init(sc) == ENOBUFS) {
@@ -1246,7 +1239,7 @@ lge_init_locked(struct lge_softc *sc)
 	    LGE_MODE1_SETRST_CTL1|LGE_MODE1_SETRST_CTL2);
 
 	 /* If we want promiscuous mode, set the allframes bit. */
-	if (ifp->if_flags & IFF_PROMISC) {
+	if (if_getflags(ifp) & IFF_PROMISC) {
 		CSR_WRITE_4(sc, LGE_MODE1,
 		    LGE_MODE1_SETRST_CTL1|LGE_MODE1_RX_PROMISC);
 	} else {
@@ -1256,7 +1249,7 @@ lge_init_locked(struct lge_softc *sc)
 	/*
 	 * Set the capture broadcast bit to capture broadcast frames.
 	 */
-	if (ifp->if_flags & IFF_BROADCAST) {
+	if (if_getflags(ifp) & IFF_BROADCAST) {
 		CSR_WRITE_4(sc, LGE_MODE1,
 		    LGE_MODE1_SETRST_CTL1|LGE_MODE1_RX_BCAST);
 	} else {
@@ -1324,8 +1317,8 @@ lge_init_locked(struct lge_softc *sc)
 
 	lge_ifmedia_upd_locked(ifp);
 
-	ifp->if_drv_flags |= IFF_DRV_RUNNING;
-	ifp->if_drv_flags &= ~IFF_DRV_OACTIVE;
+	if_setdrvflagbits(ifp, IFF_DRV_RUNNING, 0);
+	if_setdrvflagbits(ifp, 0, IFF_DRV_OACTIVE);
 
 	callout_reset(&sc->lge_stat_callout, hz, lge_tick, sc);
 
@@ -1336,11 +1329,11 @@ lge_init_locked(struct lge_softc *sc)
  * Set media options.
  */
 static int
-lge_ifmedia_upd(struct ifnet *ifp)
+lge_ifmedia_upd(if_t ifp)
 {
 	struct lge_softc	*sc;
 
-	sc = ifp->if_softc;
+	sc = if_getsoftc(ifp);
 	LGE_LOCK(sc);
 	lge_ifmedia_upd_locked(ifp);
 	LGE_UNLOCK(sc);
@@ -1349,13 +1342,13 @@ lge_ifmedia_upd(struct ifnet *ifp)
 }
 
 static void
-lge_ifmedia_upd_locked(struct ifnet *ifp)
+lge_ifmedia_upd_locked(if_t ifp)
 {
 	struct lge_softc	*sc;
 	struct mii_data		*mii;
 	struct mii_softc	*miisc;
 
-	sc = ifp->if_softc;
+	sc = if_getsoftc(ifp);
 
 	LGE_LOCK_ASSERT(sc);
 	mii = device_get_softc(sc->lge_miibus);
@@ -1369,12 +1362,12 @@ lge_ifmedia_upd_locked(struct ifnet *ifp)
  * Report current media status.
  */
 static void
-lge_ifmedia_sts(struct ifnet *ifp, struct ifmediareq *ifmr)
+lge_ifmedia_sts(if_t ifp, struct ifmediareq *ifmr)
 {
 	struct lge_softc	*sc;
 	struct mii_data		*mii;
 
-	sc = ifp->if_softc;
+	sc = if_getsoftc(ifp);
 
 	LGE_LOCK(sc);
 	mii = device_get_softc(sc->lge_miibus);
@@ -1387,9 +1380,9 @@ lge_ifmedia_sts(struct ifnet *ifp, struct ifmediareq *ifmr)
 }
 
 static int
-lge_ioctl(struct ifnet *ifp, u_long command, caddr_t data)
+lge_ioctl(if_t ifp, u_long command, caddr_t data)
 {
-	struct lge_softc	*sc = ifp->if_softc;
+	struct lge_softc	*sc = if_getsoftc(ifp);
 	struct ifreq		*ifr = (struct ifreq *) data;
 	struct mii_data		*mii;
 	int			error = 0;
@@ -1400,32 +1393,32 @@ lge_ioctl(struct ifnet *ifp, u_long command, caddr_t data)
 		if (ifr->ifr_mtu > LGE_JUMBO_MTU)
 			error = EINVAL;
 		else
-			ifp->if_mtu = ifr->ifr_mtu;
+			if_setmtu(ifp, ifr->ifr_mtu);
 		LGE_UNLOCK(sc);
 		break;
 	case SIOCSIFFLAGS:
 		LGE_LOCK(sc);
-		if (ifp->if_flags & IFF_UP) {
-			if (ifp->if_drv_flags & IFF_DRV_RUNNING &&
-			    ifp->if_flags & IFF_PROMISC &&
+		if (if_getflags(ifp) & IFF_UP) {
+			if (if_getdrvflags(ifp) & IFF_DRV_RUNNING &&
+			    if_getflags(ifp) & IFF_PROMISC &&
 			    !(sc->lge_if_flags & IFF_PROMISC)) {
 				CSR_WRITE_4(sc, LGE_MODE1,
 				    LGE_MODE1_SETRST_CTL1|
 				    LGE_MODE1_RX_PROMISC);
-			} else if (ifp->if_drv_flags & IFF_DRV_RUNNING &&
-			    !(ifp->if_flags & IFF_PROMISC) &&
+			} else if (if_getdrvflags(ifp) & IFF_DRV_RUNNING &&
+			    !(if_getflags(ifp) & IFF_PROMISC) &&
 			    sc->lge_if_flags & IFF_PROMISC) {
 				CSR_WRITE_4(sc, LGE_MODE1,
 				    LGE_MODE1_RX_PROMISC);
 			} else {
-				ifp->if_drv_flags &= ~IFF_DRV_RUNNING;
+				if_setdrvflagbits(ifp, 0, IFF_DRV_RUNNING);
 				lge_init_locked(sc);
 			}
 		} else {
-			if (ifp->if_drv_flags & IFF_DRV_RUNNING)
+			if (if_getdrvflags(ifp) & IFF_DRV_RUNNING)
 				lge_stop(sc);
 		}
-		sc->lge_if_flags = ifp->if_flags;
+		sc->lge_if_flags = if_getflags(ifp);
 		LGE_UNLOCK(sc);
 		error = 0;
 		break;
@@ -1452,7 +1445,7 @@ lge_ioctl(struct ifnet *ifp, u_long command, caddr_t data)
 static void
 lge_watchdog(struct lge_softc *sc)
 {
-	struct ifnet		*ifp;
+	if_t			ifp;
 
 	LGE_LOCK_ASSERT(sc);
 	ifp = sc->lge_ifp;
@@ -1462,10 +1455,10 @@ lge_watchdog(struct lge_softc *sc)
 
 	lge_stop(sc);
 	lge_reset(sc);
-	ifp->if_drv_flags &= ~IFF_DRV_RUNNING;
+	if_setdrvflagbits(ifp, 0, IFF_DRV_RUNNING);
 	lge_init_locked(sc);
 
-	if (ifp->if_snd.ifq_head != NULL)
+	if (!if_sendq_empty(ifp))
 		lge_start_locked(ifp);
 }
 
@@ -1477,7 +1470,7 @@ static void
 lge_stop(struct lge_softc *sc)
 {
 	int			i;
-	struct ifnet		*ifp;
+	if_t			ifp;
 
 	LGE_LOCK_ASSERT(sc);
 	ifp = sc->lge_ifp;
@@ -1514,7 +1507,7 @@ lge_stop(struct lge_softc *sc)
 	bzero((char *)&sc->lge_ldata->lge_tx_list,
 		sizeof(sc->lge_ldata->lge_tx_list));
 
-	ifp->if_drv_flags &= ~(IFF_DRV_RUNNING | IFF_DRV_OACTIVE);
+	if_setdrvflagbits(ifp, 0, (IFF_DRV_RUNNING | IFF_DRV_OACTIVE));
 
 	return;
 }

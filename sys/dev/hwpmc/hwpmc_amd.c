@@ -582,6 +582,9 @@ amd_allocate_pmc(int cpu, int ri, struct pmc *pm,
 	if (pd->pd_class != a->pm_class)
 		return EINVAL;
 
+	if ((a->pm_flags & PMC_F_EV_PMU) == 0)
+		return (EINVAL);
+
 	caps = pm->pm_caps;
 
 	PMCDBG2(MDP,ALL,1,"amd-allocate ri=%d caps=0x%x", ri, caps);
@@ -747,7 +750,7 @@ amd_stop_pmc(int cpu, int ri, struct pmc *pm)
 	/*
 	 * Due to NMI latency on newer AMD processors
 	 * NMI interrupts are ignored, which leads to
-	 * panic or messages based on kernel configuraiton
+	 * panic or messages based on kernel configuration
 	 */
 
 	/* Wait for the count to be reset */

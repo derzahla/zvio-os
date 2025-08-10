@@ -51,7 +51,7 @@
 #define	USAGE \
 	"usage: ktrdump [-cflqrtH] [-i ktrfile] [-M core] [-N system] [-o outfile]\n"
 
-static void usage(void);
+static void usage(void) __dead2;
 
 static struct nlist nl[] = {
 	{ .n_name = "_ktr_version" },
@@ -296,6 +296,8 @@ dump_entries:
 				continue;
 next:			if ((c = *p++) == '\0')
 				break;
+			if (c == '%')
+				continue;
 			if (parm == KTR_PARMS)
 				errx(1, "too many parameters in \"%s\"", desc);
 			switch (c) {

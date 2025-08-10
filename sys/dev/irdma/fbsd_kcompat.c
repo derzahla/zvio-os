@@ -183,7 +183,8 @@ irdma_ieq_check_mpacrc(void *desc,
 }
 
 static u_int
-irdma_add_ipv6_cb(void *arg, struct ifaddr *addr, u_int count __unused){
+irdma_add_ipv6_cb(void *arg, struct ifaddr *addr, u_int count __unused)
+{
 	struct irdma_device *iwdev = arg;
 	struct sockaddr_in6 *sin6;
 	u32 local_ipaddr6[4] = {};
@@ -221,7 +222,8 @@ irdma_add_ipv6_addr(struct irdma_device *iwdev, struct ifnet *ifp)
 }
 
 static u_int
-irdma_add_ipv4_cb(void *arg, struct ifaddr *addr, u_int count __unused){
+irdma_add_ipv4_cb(void *arg, struct ifaddr *addr, u_int count __unused)
+{
 	struct irdma_device *iwdev = arg;
 	struct sockaddr_in *sin;
 	u32 ip_addr[4] = {};
@@ -726,6 +728,7 @@ static const struct irdma_sw_stats_tunable_info irdma_ilqs32_list[] = {
 	{0, "ilq_alloc_buf_count", "ilq_alloc_buf_count",
 	offsetof(struct irdma_puda_rsrc, alloc_buf_count)}
 };
+
 static const struct irdma_sw_stats_tunable_info irdma_ilqs_list[] = {
 	{0, "ilq_stats_buf_alloc_fail", "ilq_stats_buf_alloc_fail",
 	offsetof(struct irdma_puda_rsrc, stats_buf_alloc_fail)},
@@ -745,6 +748,7 @@ static const struct irdma_sw_stats_tunable_info irdma_ieqs32_list[] = {
 	{0, "ieq_alloc_buf_count", "ieq_alloc_buf_count",
 	offsetof(struct irdma_puda_rsrc, alloc_buf_count)}
 };
+
 static const struct irdma_sw_stats_tunable_info irdma_ieqs_list[] = {
 	{0, "ieq_stats_buf_alloc_fail", "ieq_stats_buf_alloc_fail",
 	offsetof(struct irdma_puda_rsrc, stats_buf_alloc_fail)},
@@ -1024,75 +1028,6 @@ irdma_free_dma_mem(struct irdma_hw *hw, struct irdma_dma_mem *mem)
 
 	return 0;
 }
-
-u_int
-if_foreach_addr_type(if_t ifp, int type, if_addr_cb_t cb, void *cb_arg){
-	struct epoch_tracker et;
-	struct ifaddr *ifa;
-	u_int count;
-
-	MPASS(cb);
-
-	count = 0;
-	NET_EPOCH_ENTER(et);
-	CK_STAILQ_FOREACH(ifa, &ifp->if_addrhead, ifa_link) {
-		if (ifa->ifa_addr->sa_family != type)
-			continue;
-		count += (*cb) (cb_arg, ifa, count);
-	}
-	NET_EPOCH_EXIT(et);
-
-	return (count);
-}
-
-int
-if_foreach(if_foreach_cb_t cb, void *cb_arg)
-{
-	if_t ifp;
-	int error;
-
-	NET_EPOCH_ASSERT();
-	MPASS(cb);
-
-	error = 0;
-	CK_STAILQ_FOREACH(ifp, &V_ifnet, if_link) {
-		error = cb(ifp, cb_arg);
-		if (error != 0)
-			break;
-	}
-
-	return (error);
-}
-
-if_t
-if_iter_start(struct if_iter *iter){
-	if_t ifp;
-
-	NET_EPOCH_ASSERT();
-	bzero(iter, sizeof(*iter));
-	ifp = CK_STAILQ_FIRST(&V_ifnet);
-	if (ifp != NULL)
-		iter->context[0] = CK_STAILQ_NEXT(ifp, if_link);
-	else
-		iter->context[0] = NULL;
-	return (ifp);
-}
-
-if_t
-if_iter_next(struct if_iter *iter){
-	if_t cur_ifp = iter->context[0];
-
-	if (cur_ifp != NULL)
-		iter->context[0] = CK_STAILQ_NEXT(cur_ifp, if_link);
-	return (cur_ifp);
-}
-
-void
-if_iter_finish(struct if_iter *iter)
-{
-	/* NOP */
-}
-
 
 void
 irdma_cleanup_dead_qps(struct irdma_sc_vsi *vsi)

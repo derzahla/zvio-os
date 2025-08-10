@@ -106,6 +106,12 @@ time when the corresponding
 .Xr rc.conf 5
 statement is used.
 Modules may also be auto-loaded through their addition to
+.Xr loader.conf 5
+or kld_list in
+.Xr rc.conf 5 .
+.Pp
+Only those modules necessary for booting the system, including those
+required for mounting the root filesystem, should be handled by
 .Xr loader.conf 5 .
 .Sh SEE ALSO
 .Xr kenv 1 ,

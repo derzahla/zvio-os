@@ -43,7 +43,6 @@
  * Contact isis@cs.umd.edu if you have any questions/comments about this driver
  */
 
-#include <sys/cdefs.h>
 #include <sys/stdint.h>
 #include <sys/stddef.h>
 #include <sys/param.h>
@@ -1075,15 +1074,13 @@ static device_method_t uipaq_methods[] = {
 	DEVMETHOD_END
 };
 
-static devclass_t uipaq_devclass;
-
 static driver_t uipaq_driver = {
 	.name = "uipaq",
 	.methods = uipaq_methods,
 	.size = sizeof(struct uipaq_softc),
 };
 
-DRIVER_MODULE(uipaq, uhub, uipaq_driver, uipaq_devclass, NULL, 0);
+DRIVER_MODULE(uipaq, uhub, uipaq_driver, NULL, NULL);
 MODULE_DEPEND(uipaq, ucom, 1, 1, 1);
 MODULE_DEPEND(uipaq, usb, 1, 1, 1);
 MODULE_VERSION(uipaq, 1);

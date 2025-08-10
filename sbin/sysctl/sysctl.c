@@ -34,6 +34,9 @@
 #include <sys/time.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#ifdef JAIL
+#include <sys/jail.h>
+#endif
 #include <sys/sysctl.h>
 #include <sys/vmmeter.h>
 #include <dev/evdev/input.h>
@@ -52,6 +55,9 @@
 #include <err.h>
 #include <errno.h>
 #include <inttypes.h>
+#ifdef JAIL
+#include <jail.h>
+#endif
 #include <locale.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -60,13 +66,18 @@
 #include <sysexits.h>
 #include <unistd.h>
 
+#ifdef JAIL
+static const char *jailname;
+#endif
 static const char *conffile;
 
 static int	aflag, bflag, Bflag, dflag, eflag, hflag, iflag;
 static int	Nflag, nflag, oflag, qflag, tflag, Tflag, Wflag, xflag;
+static bool	Fflag, Jflag, lflag, Vflag;
 
+static void	attach_jail(void);
 static int	oidfmt(int *, int, char *, u_int *);
-static int	parsefile(const char *);
+static int	parsefile(FILE *);
 static int	parse(const char *, int);
 static int	show_var(int *, int, bool);
 static int	sysctl_all(int *, int);
@@ -121,8 +132,8 @@ usage(void)
 {
 
 	(void)fprintf(stderr, "%s\n%s\n",
-	    "usage: sysctl [-bdehiNnoqTtWx] [ -B <bufsize> ] [-f filename] name[=value] ...",
-	    "       sysctl [-bdehNnoqTtWx] [ -B <bufsize> ] -a");
+	    "usage: sysctl [-j jail] [-bdeFhiJlNnoqTtVWx] [ -B <bufsize> ] [-f filename] name[=value] ...",
+	    "       sysctl [-j jail] [-bdeFhJlNnoqTtVWx] [ -B <bufsize> ] -a");
 	exit(1);
 }
 
@@ -131,12 +142,13 @@ main(int argc, char **argv)
 {
 	int ch;
 	int warncount = 0;
+	FILE *file = NULL;
 
 	setlocale(LC_NUMERIC, "");
 	setbuf(stdout,0);
 	setbuf(stderr,0);
 
-	while ((ch = getopt(argc, argv, "AabB:def:hiNnoqtTwWxX")) != -1) {
+	while ((ch = getopt(argc, argv, "AaB:bdeFf:hiJj:lNnoqTtVWwXx")) != -1) {
 		switch (ch) {
 		case 'A':
 			/* compatibility */
@@ -145,17 +157,20 @@ main(int argc, char **argv)
 		case 'a':
 			aflag = 1;
 			break;
-		case 'b':
-			bflag = 1;
-			break;
 		case 'B':
 			Bflag = strtol(optarg, NULL, 0);
+			break;
+		case 'b':
+			bflag = 1;
 			break;
 		case 'd':
 			dflag = 1;
 			break;
 		case 'e':
 			eflag = 1;
+			break;
+		case 'F':
+			Fflag = true;
 			break;
 		case 'f':
 			conffile = optarg;
@@ -165,6 +180,20 @@ main(int argc, char **argv)
 			break;
 		case 'i':
 			iflag = 1;
+			break;
+		case 'J':
+			Jflag = true;
+			break;
+		case 'j':
+#ifdef JAIL
+			if ((jailname = optarg) == NULL)
+				usage();
+#else
+			errx(1, "not built with jail support");
+#endif
+			break;
+		case 'l':
+			lflag = true;
 			break;
 		case 'N':
 			Nflag = 1;
@@ -178,18 +207,21 @@ main(int argc, char **argv)
 		case 'q':
 			qflag = 1;
 			break;
+		case 'T':
+			Tflag = 1;
+			break;
 		case 't':
 			tflag = 1;
 			break;
-		case 'T':
-			Tflag = 1;
+		case 'V':
+			Vflag = true;
+			break;
+		case 'W':
+			Wflag = 1;
 			break;
 		case 'w':
 			/* compatibility */
 			/* ignored */
-			break;
-		case 'W':
-			Wflag = 1;
 			break;
 		case 'X':
 			/* compatibility */
@@ -205,21 +237,49 @@ main(int argc, char **argv)
 	argc -= optind;
 	argv += optind;
 
-	if (Nflag && nflag)
+	/* Nflag is name only and doesn't make sense to combine with these */
+	/* TODO: few other combinations do not make sense but come back later */
+	if (Nflag && (lflag || nflag))
 		usage();
-	if (aflag && argc == 0)
+	if (aflag && argc == 0) {
+		attach_jail();
 		exit(sysctl_all(NULL, 0));
+	}
 	if (argc == 0 && conffile == NULL)
 		usage();
 
-	warncount = 0;
-	if (conffile != NULL)
-		warncount += parsefile(conffile);
+	if (conffile != NULL) {
+		file = fopen(conffile, "r");
+		if (file == NULL)
+			err(EX_NOINPUT, "%s", conffile);
+	}
+	attach_jail();
+	if (file != NULL) {
+		warncount += parsefile(file);
+		fclose(file);
+	}
 
 	while (argc-- > 0)
 		warncount += parse(*argv++, 0);
 
 	return (warncount);
+}
+
+static void
+attach_jail(void)
+{
+#ifdef JAIL
+	int jid;
+
+	if (jailname == NULL)
+		return;
+
+	jid = jail_getid(jailname);
+	if (jid == -1)
+		errx(1, "jail not found");
+	if (jail_attach(jid) != 0)
+		errx(1, "cannot attach to jail");
+#endif
 }
 
 /*
@@ -555,15 +615,11 @@ parse(const char *string, int lineno)
 }
 
 static int
-parsefile(const char *filename)
+parsefile(FILE *file)
 {
-	FILE *file;
 	char line[BUFSIZ], *p, *pq, *pdq;
 	int warncount = 0, lineno = 0;
 
-	file = fopen(filename, "r");
-	if (file == NULL)
-		err(EX_NOINPUT, "%s", filename);
 	while (fgets(line, sizeof(line), file) != NULL) {
 		lineno++;
 		p = line;
@@ -599,7 +655,6 @@ parsefile(const char *filename)
 		else
 			warncount += parse(p, lineno);
 	}
-	fclose(file);
 
 	return (warncount);
 }
@@ -792,8 +847,8 @@ S_efi_map(size_t l2, void *p)
 			type = types[map->md_type];
 		if (type == NULL)
 			type = "<INVALID>";
-		printf("\n%23s %012jx %12p %08jx ", type,
-		    (uintmax_t)map->md_phys, map->md_virt,
+		printf("\n%23s %012jx %012jx %08jx ", type,
+		    (uintmax_t)map->md_phys, (uintmax_t)map->md_virt,
 		    (uintmax_t)map->md_pages);
 		if (map->md_attr & EFI_MD_ATTR_UC)
 			printf("UC ");
@@ -948,6 +1003,57 @@ oidfmt(int *oid, int len, char *fmt, u_int *kind)
 }
 
 /*
+ * This displays a combination of name, type, format, and/or description.
+ *
+ * Returns zero if anything was actually output.
+ * Returns one if there is an error.
+ */
+static int
+show_info(char *name, const char *sep, int ctltype, char *fmt, int *qoid, int nlen)
+{
+	u_char buf[BUFSIZ];
+	const char *prntype;
+	int error = 0, i;
+	size_t j;
+
+	if (!nflag)
+		printf("%s%s", name, sep);
+	if (tflag) {
+		if (ctl_typename[ctltype] != NULL)
+			prntype = ctl_typename[ctltype];
+		else {
+			prntype = "unknown";
+			error++;
+		}
+		if (Fflag || dflag)
+			printf("%s%s", prntype, sep);
+		else
+			fputs(prntype, stdout);
+	}
+	if (Fflag) {
+		if (!isprint(fmt[0])) /* Few codes doesn't have formats */
+			fmt = "";
+		if (dflag)
+			printf("%s%s", fmt, sep);
+		else
+			fputs(fmt, stdout);
+	}
+	if (!dflag)
+		return (error);
+
+	qoid[1] = CTL_SYSCTL_OIDDESCR;
+	bzero(buf, BUFSIZ);
+	j = sizeof(buf);
+	i = sysctl(qoid, nlen + 2, buf, &j, 0, 0);
+	if (i < 0) {
+		putchar('\n');
+		return (1);
+	}
+	fputs(buf, stdout);
+	return (error);
+}
+
+/*
  * This formats and outputs the value of one variable
  *
  * Returns zero if anything was actually output.
@@ -958,9 +1064,9 @@ static int
 show_var(int *oid, int nlen, bool honor_skip)
 {
 	static int skip_len = 0, skip_oid[CTL_MAXNAME];
-	u_char buf[BUFSIZ], *val, *oval, *p;
+	u_char *val, *oval, *p;
 	char name[BUFSIZ], fmt[BUFSIZ];
-	const char *sep, *sep1, *prntype;
+	const char *sep, *sep1;
 	int qoid[CTL_MAXNAME+2];
 	uintmax_t umv;
 	intmax_t mv;
@@ -975,13 +1081,11 @@ show_var(int *oid, int nlen, bool honor_skip)
 	/* Silence GCC. */
 	umv = mv = intlen = 0;
 
-	bzero(buf, BUFSIZ);
 	bzero(fmt, BUFSIZ);
 	bzero(name, BUFSIZ);
 	qoid[0] = CTL_SYSCTL;
-	memcpy(qoid + 2, oid, nlen * sizeof(int));
-
 	qoid[1] = CTL_SYSCTL_NAME;
+	memcpy(qoid + 2, oid, nlen * sizeof(int));
 	j = sizeof(name);
 	i = sysctl(qoid, nlen + 2, name, &j, 0, 0);
 	if (i || !j)
@@ -992,8 +1096,16 @@ show_var(int *oid, int nlen, bool honor_skip)
 	if (Wflag && ((kind & CTLFLAG_WR) == 0 || (kind & CTLFLAG_STATS) != 0))
 		return (1);
 
+	/* if Jflag then only list sysctls that are prison variables. */
+	if (Jflag && (kind & CTLFLAG_PRISON) == 0)
+		return (1);
+
 	/* if Tflag then only list sysctls that are tuneables. */
 	if (Tflag && (kind & CTLFLAG_TUN) == 0)
+		return (1);
+
+	/* if Vflag then only list sysctls that are vnet variables. */
+	if (Vflag && (kind & CTLFLAG_VNET) == 0)
 		return (1);
 
 	if (Nflag) {
@@ -1007,25 +1119,8 @@ show_var(int *oid, int nlen, bool honor_skip)
 		sep = ": ";
 
 	ctltype = (kind & CTLTYPE);
-	if (tflag || dflag) {
-		if (!nflag)
-			printf("%s%s", name, sep);
-        	if (ctl_typename[ctltype] != NULL)
-            		prntype = ctl_typename[ctltype];
-        	else
-            		prntype = "unknown";
-		if (tflag && dflag)
-			printf("%s%s", prntype, sep);
-		else if (tflag) {
-			printf("%s", prntype);
-			return (0);
-		}
-		qoid[1] = CTL_SYSCTL_OIDDESCR;
-		j = sizeof(buf);
-		i = sysctl(qoid, nlen + 2, buf, &j, 0, 0);
-		printf("%s", buf);
-		return (0);
-	}
+	if (tflag || Fflag || dflag)
+		return show_info(name, sep, ctltype, fmt, qoid, nlen);
 
 	/* keep track of encountered skip nodes, ignoring descendants */
 	if ((skip_len == 0 || skip_len >= nlen * (int)sizeof(int)) &&
@@ -1108,6 +1203,8 @@ show_var(int *oid, int nlen, bool honor_skip)
 	case CTLTYPE_STRING:
 		if (!nflag)
 			printf("%s%s", name, sep);
+		if (lflag)
+			printf("%zd%s", len, sep);
 		printf("%.*s", (int)len, p);
 		free(oval);
 		return (0);
@@ -1126,6 +1223,8 @@ show_var(int *oid, int nlen, bool honor_skip)
 	case CTLTYPE_U64:
 		if (!nflag)
 			printf("%s%s", name, sep);
+		if (lflag)
+			printf("%zd%s", len, sep);
 		hexlen = 2 + (intlen * CHAR_BIT + 3) / 4;
 		sep1 = "";
 		while (len >= intlen) {
@@ -1196,6 +1295,8 @@ show_var(int *oid, int nlen, bool honor_skip)
 		if (func) {
 			if (!nflag)
 				printf("%s%s", name, sep);
+			if (lflag)
+				printf("%zd%s", len, sep);
 			i = (*func)(len, p);
 			free(oval);
 			return (i);
@@ -1208,6 +1309,8 @@ show_var(int *oid, int nlen, bool honor_skip)
 		}
 		if (!nflag)
 			printf("%s%s", name, sep);
+		if (lflag)
+			printf("%zd%s", len, sep);
 		printf("Format:%s Length:%zu Dump:0x", fmt, len);
 		while (len-- && (xflag || p < val + 16))
 			printf("%02x", *p++);

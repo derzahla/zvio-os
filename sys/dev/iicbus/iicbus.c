@@ -34,13 +34,14 @@
 #include <sys/param.h>
 #include <sys/systm.h>
 #include <sys/kernel.h>
+#include <sys/bus.h>
 #include <sys/lock.h>
 #include <sys/malloc.h>
 #include <sys/module.h>
 #include <sys/mutex.h>
 #include <sys/rman.h>
+#include <sys/sbuf.h>
 #include <sys/sysctl.h>
-#include <sys/bus.h>
 
 #include <dev/iicbus/iiconf.h>
 #include <dev/iicbus/iicbus.h>
@@ -174,20 +175,17 @@ iicbus_probe_nomatch(device_t bus, device_t child)
 }
 
 int
-iicbus_child_location_str(device_t bus, device_t child, char *buf,
-    size_t buflen)
+iicbus_child_location(device_t bus, device_t child, struct sbuf *sb)
 {
 	struct iicbus_ivar *devi = IICBUS_IVAR(child);
 
-	snprintf(buf, buflen, "addr=%#x", devi->addr);
+	sbuf_printf(sb, "addr=%#x", devi->addr);
 	return (0);
 }
 
 int
-iicbus_child_pnpinfo_str(device_t bus, device_t child, char *buf,
-    size_t buflen)
+iicbus_child_pnpinfo(device_t bus, device_t child, struct sbuf *sb)
 {
-	*buf = '\0';
 	return (0);
 }
 
@@ -248,6 +246,18 @@ iicbus_add_child(device_t dev, u_int order, const char *name, int unit)
 
 	return (iicbus_add_child_common(
 	    dev, order, name, unit, sizeof(struct iicbus_ivar)));
+}
+
+static void
+iicbus_child_deleted(device_t dev, device_t child)
+{
+	struct iicbus_ivar *devi;
+
+	devi = device_get_ivars(child);
+	if (devi == NULL)
+		return;
+	resource_list_free(&devi->rl);
+	free(devi, M_DEVBUF);
 }
 
 static void
@@ -362,12 +372,13 @@ static device_method_t iicbus_methods[] = {
 	DEVMETHOD(bus_set_resource,	bus_generic_rl_set_resource),
 	DEVMETHOD(bus_get_resource_list, iicbus_get_resource_list),
 	DEVMETHOD(bus_add_child,	iicbus_add_child),
+	DEVMETHOD(bus_child_deleted,	iicbus_child_deleted),
 	DEVMETHOD(bus_print_child,	iicbus_print_child),
 	DEVMETHOD(bus_probe_nomatch,	iicbus_probe_nomatch),
 	DEVMETHOD(bus_read_ivar,	iicbus_read_ivar),
 	DEVMETHOD(bus_write_ivar,	iicbus_write_ivar),
-	DEVMETHOD(bus_child_pnpinfo_str, iicbus_child_pnpinfo_str),
-	DEVMETHOD(bus_child_location_str, iicbus_child_location_str),
+	DEVMETHOD(bus_child_pnpinfo,	iicbus_child_pnpinfo),
+	DEVMETHOD(bus_child_location,	iicbus_child_location),
 	DEVMETHOD(bus_hinted_child,	iicbus_hinted_child),
 
 	/* iicbus interface */
@@ -383,7 +394,5 @@ driver_t iicbus_driver = {
         sizeof(struct iicbus_softc),
 };
 
-devclass_t iicbus_devclass;
-
 MODULE_VERSION(iicbus, IICBUS_MODVER);
-DRIVER_MODULE(iicbus, iichb, iicbus_driver, iicbus_devclass, 0, 0);
+DRIVER_MODULE(iicbus, iichb, iicbus_driver, 0, 0);

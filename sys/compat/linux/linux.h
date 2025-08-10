@@ -1,4 +1,6 @@
 /*-
+ * SPDX-License-Identifier: BSD-2-Clause
+ *
  * Copyright (c) 2015 Dmitry Chagin <dchagin@FreeBSD.org>
  *
  * Redistribution and use in source and binary forms, with or without
@@ -348,7 +350,9 @@ struct l_statx {
 #define	LINUX_ST_RELATIME		0x1000	/* No native analogue */
 #define	LINUX_ST_NOSYMFOLLOW		0x2000
 
+#ifndef lower_32_bits
 #define	lower_32_bits(n)	((uint32_t)((n) & 0xffffffff))
+#endif
 
 #ifdef KTRACE
 #define	linux_ktrsigset(s, l)	\
@@ -358,8 +362,8 @@ struct l_statx {
 /*
  * Criteria for interface name translation
  */
-#define	IFP_IS_ETH(ifp)		((ifp)->if_type == IFT_ETHER)
-#define	IFP_IS_LOOP(ifp)	((ifp)->if_type == IFT_LOOP)
+#define	IFP_IS_ETH(ifp)		(if_gettype(ifp) == IFT_ETHER)
+#define	IFP_IS_LOOP(ifp)	(if_gettype(ifp) == IFT_LOOP)
 
 struct ifnet;
 

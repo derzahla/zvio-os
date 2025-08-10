@@ -85,7 +85,7 @@
 #define STATS_TIMER_DELAY 60000
 
 /* a couple of linux size defines */
-#define SZ_128	   128
+#define SZ_128          128
 #define SPEED_1000     1000
 #define SPEED_10000   10000
 #define SPEED_20000   20000
@@ -100,7 +100,6 @@
 #define __aligned_u64 uint64_t __aligned(8)
 
 #define VLAN_PRIO_SHIFT 13
-#define IB_USER_VERBS_EX_CMD_MODIFY_QP IB_USER_VERBS_CMD_MODIFY_QP
 
 /*
  * debug definition section

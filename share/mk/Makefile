@@ -19,6 +19,7 @@ FILES=	\
 	bsd.clang-analyze.mk \
 	bsd.compiler.mk \
 	bsd.compat.mk \
+	bsd.compat.pre.mk \
 	bsd.confs.mk \
 	bsd.cpu.mk \
 	bsd.crunchgen.mk \
@@ -51,6 +52,7 @@ FILES=	\
 	bsd.progs.mk \
 	bsd.snmpmod.mk \
 	bsd.subdir.mk \
+	bsd.suffixes-extra.mk \
 	bsd.suffixes-posix.mk \
 	bsd.suffixes.mk \
 	bsd.symver.mk \
@@ -65,6 +67,7 @@ FILES=	\
 	meta.stage.mk \
 	meta.subdir.mk \
 	meta.sys.mk \
+	${SRCTOP}/contrib/bmake/mk/posix.mk \
 	stage-install.sh \
 	sys.mk \
 	sys.dependfile.mk \

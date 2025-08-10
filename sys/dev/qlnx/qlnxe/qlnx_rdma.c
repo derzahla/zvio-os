@@ -181,7 +181,6 @@ int
 qlnx_rdma_dev_remove(struct qlnx_host *ha)
 {
 	int ret = 0;
-	qlnx_host_t *ha_prev;
 	qlnx_host_t *ha_cur;
 
 	QL_DPRINT12(ha, "enter ha = %p\n", ha);
@@ -208,15 +207,13 @@ qlnx_rdma_dev_remove(struct qlnx_host *ha)
 		return (ret);
 	}
 
-	ha_prev = ha_cur = qlnx_host_list;
+	ha_cur = qlnx_host_list;
 
 	while ((ha_cur != ha) && (ha_cur != NULL)) {
-		ha_prev = ha_cur;
 		ha_cur = ha_cur->next;
 	}
 
 	if (ha_cur == ha) {
-		ha_prev = ha->next;
 		ha->next = NULL;
 	}
 
@@ -256,8 +253,6 @@ qlnx_rdma_deregister_if(qlnx_rdma_if_t *rdma_if)
 	int ret = 0;
 	qlnx_host_t *ha;
 
-	printf("%s: enter rdma_if = %p\n", __func__, rdma_if);
-
         if (mtx_initialized(&qlnx_rdma_dev_lock)) {
                 mtx_lock(&qlnx_rdma_dev_lock);
 
@@ -288,7 +283,6 @@ qlnx_rdma_deregister_if(qlnx_rdma_if_t *rdma_if)
 
                 mtx_unlock(&qlnx_rdma_dev_lock);
         }
-	printf("%s: exit rdma_if = %p\n", __func__, rdma_if);
 
         return (ret);
 }

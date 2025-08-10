@@ -26,7 +26,6 @@
  * SUCH DAMAGE.
  */
 
-#include <sys/cdefs.h>
 #include "opt_ktrace.h"
 
 #include <sys/param.h>
@@ -75,7 +74,7 @@ linux_kern_fstat(struct thread *td, int fd, struct stat *sbp)
 
 	AUDIT_ARG_FILE(td->td_proc, fp);
 
-	error = fo_stat(fp, sbp, td->td_ucred, td);
+	error = fo_stat(fp, sbp, td->td_ucred);
 	if (error == 0 && (vp = fp->f_vnode) != NULL)
 		translate_vnhook_major_minor(vp, sbp);
 	fdrop(fp, td);
@@ -99,7 +98,7 @@ linux_kern_statat(struct thread *td, int flag, int fd, const char *path,
 
 	NDINIT_ATRIGHTS(&nd, LOOKUP, at2cnpflags(flag, AT_RESOLVE_BENEATH |
 	    AT_SYMLINK_NOFOLLOW | AT_EMPTY_PATH) | LOCKSHARED | LOCKLEAF |
-	    AUDITVNODE1, pathseg, path, fd, &cap_fstat_rights, td);
+	    AUDITVNODE1, pathseg, path, fd, &cap_fstat_rights);
 
 	if ((error = namei(&nd)) != 0) {
 		if (error == ENOTDIR &&
@@ -107,7 +106,7 @@ linux_kern_statat(struct thread *td, int flag, int fd, const char *path,
 			error = linux_kern_fstat(td, fd, sbp);
 		return (error);
 	}
-	error = VOP_STAT(nd.ni_vp, sbp, td->td_ucred, NOCRED, td);
+	error = VOP_STAT(nd.ni_vp, sbp, td->td_ucred, NOCRED);
 	if (error == 0)
 		translate_vnhook_major_minor(nd.ni_vp, sbp);
 	NDFREE_PNBUF(&nd);
@@ -170,16 +169,9 @@ int
 linux_newstat(struct thread *td, struct linux_newstat_args *args)
 {
 	struct stat buf;
-	char *path;
 	int error;
 
-	if (!LUSECONVPATH(td)) {
-		error = linux_kern_stat(td, args->path, UIO_USERSPACE, &buf);
-	} else {
-		LCONVPATHEXIST(args->path, &path);
-		error = linux_kern_stat(td, path, UIO_SYSSPACE, &buf);
-		LFREEPATH(path);
-	}
+	error = linux_kern_stat(td, args->path, UIO_USERSPACE, &buf);
 	if (error)
 		return (error);
 	return (newstat_copyout(&buf, args->buf));
@@ -189,16 +181,9 @@ int
 linux_newlstat(struct thread *td, struct linux_newlstat_args *args)
 {
 	struct stat sb;
-	char *path;
 	int error;
 
-	if (!LUSECONVPATH(td)) {
-		error = linux_kern_lstat(td, args->path, UIO_USERSPACE, &sb);
-	} else {
-		LCONVPATHEXIST(args->path, &path);
-		error = linux_kern_lstat(td, path, UIO_SYSSPACE, &sb);
-		LFREEPATH(path);
-	}
+	error = linux_kern_lstat(td, args->path, UIO_USERSPACE, &sb);
 	if (error)
 		return (error);
 	return (newstat_copyout(&sb, args->buf));
@@ -259,16 +244,9 @@ int
 linux_stat(struct thread *td, struct linux_stat_args *args)
 {
 	struct stat buf;
-	char *path;
 	int error;
 
-	if (!LUSECONVPATH(td)) {
-		error = linux_kern_stat(td, args->path, UIO_USERSPACE, &buf);
-	} else {
-		LCONVPATHEXIST(args->path, &path);
-		error = linux_kern_stat(td, path, UIO_SYSSPACE, &buf);
-		LFREEPATH(path);
-	}
+	error = linux_kern_stat(td, args->path, UIO_USERSPACE, &buf);
 	if (error) {
 		return (error);
 	}
@@ -279,16 +257,9 @@ int
 linux_lstat(struct thread *td, struct linux_lstat_args *args)
 {
 	struct stat buf;
-	char *path;
 	int error;
 
-	if (!LUSECONVPATH(td)) {
-		error = linux_kern_lstat(td, args->path, UIO_USERSPACE, &buf);
-	} else {
-		LCONVPATHEXIST(args->path, &path);
-		error = linux_kern_lstat(td, path, UIO_SYSSPACE, &buf);
-		LFREEPATH(path);
-	}
+	error = linux_kern_lstat(td, args->path, UIO_USERSPACE, &buf);
 	if (error) {
 		return (error);
 	}
@@ -407,18 +378,10 @@ linux_statfs(struct thread *td, struct linux_statfs_args *args)
 {
 	struct l_statfs linux_statfs;
 	struct statfs *bsd_statfs;
-	char *path;
 	int error;
 
-	if (!LUSECONVPATH(td)) {
-		bsd_statfs = malloc(sizeof(struct statfs), M_STATFS, M_WAITOK);
-		error = kern_statfs(td, args->path, UIO_USERSPACE, bsd_statfs);
-	} else {
-		LCONVPATHEXIST(args->path, &path);
-		bsd_statfs = malloc(sizeof(struct statfs), M_STATFS, M_WAITOK);
-		error = kern_statfs(td, path, UIO_SYSSPACE, bsd_statfs);
-		LFREEPATH(path);
-	}
+	bsd_statfs = malloc(sizeof(struct statfs), M_STATFS, M_WAITOK);
+	error = kern_statfs(td, args->path, UIO_USERSPACE, bsd_statfs);
 	if (error == 0)
 		error = bsd_to_linux_statfs(bsd_statfs, &linux_statfs);
 	free(bsd_statfs, M_STATFS);
@@ -452,21 +415,13 @@ linux_statfs64(struct thread *td, struct linux_statfs64_args *args)
 {
 	struct l_statfs64 linux_statfs;
 	struct statfs *bsd_statfs;
-	char *path;
 	int error;
 
 	if (args->bufsize != sizeof(struct l_statfs64))
 		return (EINVAL);
 
-	if (!LUSECONVPATH(td)) {
-		bsd_statfs = malloc(sizeof(struct statfs), M_STATFS, M_WAITOK);
-		error = kern_statfs(td, args->path, UIO_USERSPACE, bsd_statfs);
-	} else {
-		LCONVPATHEXIST(args->path, &path);
-		bsd_statfs = malloc(sizeof(struct statfs), M_STATFS, M_WAITOK);
-		error = kern_statfs(td, path, UIO_SYSSPACE, bsd_statfs);
-		LFREEPATH(path);
-	}
+	bsd_statfs = malloc(sizeof(struct statfs), M_STATFS, M_WAITOK);
+	error = kern_statfs(td, args->path, UIO_USERSPACE, bsd_statfs);
 	if (error == 0)
 		bsd_to_linux_statfs64(bsd_statfs, &linux_statfs);
 	free(bsd_statfs, M_STATFS);
@@ -530,6 +485,31 @@ linux_ustat(struct thread *td, struct linux_ustat_args *args)
 }
 #endif
 
+/*
+ * Convert Linux stat flags to BSD flags.  Return value indicates successful
+ * conversion (no unknown flags).
+ */
+static bool
+linux_to_bsd_stat_flags(int linux_flags, int *out_flags)
+{
+	int flags, unsupported;
+
+	unsupported = linux_flags & ~(LINUX_AT_SYMLINK_NOFOLLOW |
+	    LINUX_AT_EMPTY_PATH | LINUX_AT_NO_AUTOMOUNT);
+	if (unsupported != 0) {
+		*out_flags = unsupported;
+		return (false);
+	}
+
+	flags = 0;
+	if (linux_flags & LINUX_AT_SYMLINK_NOFOLLOW)
+		flags |= AT_SYMLINK_NOFOLLOW;
+	if (linux_flags & LINUX_AT_EMPTY_PATH)
+		flags |= AT_EMPTY_PATH;
+	*out_flags = flags;
+	return (true);
+}
+
 #if defined(__i386__) || (defined(__amd64__) && defined(COMPAT_LINUX32))
 
 static int
@@ -570,16 +550,9 @@ int
 linux_stat64(struct thread *td, struct linux_stat64_args *args)
 {
 	struct stat buf;
-	char *filename;
 	int error;
 
-	if (!LUSECONVPATH(td)) {
-		error = linux_kern_stat(td, args->filename, UIO_USERSPACE, &buf);
-	} else {
-		LCONVPATHEXIST(args->filename, &filename);
-		error = linux_kern_stat(td, filename, UIO_SYSSPACE, &buf);
-		LFREEPATH(filename);
-	}
+	error = linux_kern_stat(td, args->filename, UIO_USERSPACE, &buf);
 	if (error)
 		return (error);
 	return (stat64_copyout(&buf, args->statbuf));
@@ -589,16 +562,9 @@ int
 linux_lstat64(struct thread *td, struct linux_lstat64_args *args)
 {
 	struct stat sb;
-	char *filename;
 	int error;
 
-	if (!LUSECONVPATH(td)) {
-		error = linux_kern_lstat(td, args->filename, UIO_USERSPACE, &sb);
-	} else {
-		LCONVPATHEXIST(args->filename, &filename);
-		error = linux_kern_lstat(td, filename, UIO_SYSSPACE, &sb);
-		LFREEPATH(filename);
-	}
+	error = linux_kern_lstat(td, args->filename, UIO_USERSPACE, &sb);
 	if (error)
 		return (error);
 	return (stat64_copyout(&sb, args->statbuf));
@@ -620,29 +586,17 @@ linux_fstat64(struct thread *td, struct linux_fstat64_args *args)
 int
 linux_fstatat64(struct thread *td, struct linux_fstatat64_args *args)
 {
-	char *path;
-	int error, dfd, flag, unsupported;
+	int error, dfd, flags;
 	struct stat buf;
 
-	unsupported = args->flag & ~(LINUX_AT_SYMLINK_NOFOLLOW | LINUX_AT_EMPTY_PATH);
-	if (unsupported != 0) {
-		linux_msg(td, "fstatat64 unsupported flag 0x%x", unsupported);
+	if (!linux_to_bsd_stat_flags(args->flag, &flags)) {
+		linux_msg(td, "fstatat64 unsupported flags 0x%x", flags);
 		return (EINVAL);
 	}
-	flag = (args->flag & LINUX_AT_SYMLINK_NOFOLLOW) ?
-	    AT_SYMLINK_NOFOLLOW : 0;
-	flag |= (args->flag & LINUX_AT_EMPTY_PATH) ?
-	    AT_EMPTY_PATH : 0;
 
 	dfd = (args->dfd == LINUX_AT_FDCWD) ? AT_FDCWD : args->dfd;
-	if (!LUSECONVPATH(td)) {
-		error = linux_kern_statat(td, flag, dfd, args->pathname,
-		    UIO_USERSPACE, &buf);
-	} else {
-		LCONVPATHEXIST_AT(args->pathname, &path, dfd);
-		error = linux_kern_statat(td, flag, dfd, path, UIO_SYSSPACE, &buf);
-		LFREEPATH(path);
-	}
+	error = linux_kern_statat(td, flags, dfd, args->pathname,
+	    UIO_USERSPACE, &buf);
 	if (error == 0)
 		error = stat64_copyout(&buf, args->statbuf);
 
@@ -654,30 +608,17 @@ linux_fstatat64(struct thread *td, struct linux_fstatat64_args *args)
 int
 linux_newfstatat(struct thread *td, struct linux_newfstatat_args *args)
 {
-	char *path;
-	int error, dfd, flag, unsupported;
+	int error, dfd, flags;
 	struct stat buf;
 
-	unsupported = args->flag & ~(LINUX_AT_SYMLINK_NOFOLLOW | LINUX_AT_EMPTY_PATH);
-	if (unsupported != 0) {
-		linux_msg(td, "fstatat unsupported flag 0x%x", unsupported);
+	if (!linux_to_bsd_stat_flags(args->flag, &flags)) {
+		linux_msg(td, "fstatat unsupported flags 0x%x", flags);
 		return (EINVAL);
 	}
 
-	flag = (args->flag & LINUX_AT_SYMLINK_NOFOLLOW) ?
-	    AT_SYMLINK_NOFOLLOW : 0;
-	flag |= (args->flag & LINUX_AT_EMPTY_PATH) ?
-	    AT_EMPTY_PATH : 0;
-
 	dfd = (args->dfd == LINUX_AT_FDCWD) ? AT_FDCWD : args->dfd;
-	if (!LUSECONVPATH(td)) {
-		error = linux_kern_statat(td, flag, dfd, args->pathname,
-		    UIO_USERSPACE, &buf);
-	} else {
-		LCONVPATHEXIST_AT(args->pathname, &path, dfd);
-		error = linux_kern_statat(td, flag, dfd, path, UIO_SYSSPACE, &buf);
-		LFREEPATH(path);
-	}
+	error = linux_kern_statat(td, flags, dfd, args->pathname,
+	    UIO_USERSPACE, &buf);
 	if (error == 0)
 		error = newstat_copyout(&buf, args->statbuf);
 
@@ -761,31 +702,17 @@ statx_copyout(struct stat *buf, void *ubuf)
 int
 linux_statx(struct thread *td, struct linux_statx_args *args)
 {
-	char *path;
-	int error, dirfd, flags, unsupported;
+	int error, dirfd, flags;
 	struct stat buf;
 
-	unsupported = args->flags & ~(LINUX_AT_SYMLINK_NOFOLLOW |
-	    LINUX_AT_EMPTY_PATH | LINUX_AT_NO_AUTOMOUNT);
-	if (unsupported != 0) {
-		linux_msg(td, "statx unsupported flags 0x%x", unsupported);
+	if (!linux_to_bsd_stat_flags(args->flags, &flags)) {
+		linux_msg(td, "statx unsupported flags 0x%x", flags);
 		return (EINVAL);
 	}
 
-	flags = (args->flags & LINUX_AT_SYMLINK_NOFOLLOW) ?
-	    AT_SYMLINK_NOFOLLOW : 0;
-	flags |= (args->flags & LINUX_AT_EMPTY_PATH) ?
-	    AT_EMPTY_PATH : 0;
-
 	dirfd = (args->dirfd == LINUX_AT_FDCWD) ? AT_FDCWD : args->dirfd;
-	if (!LUSECONVPATH(td)) {
-		error = linux_kern_statat(td, flags, dirfd, args->pathname,
-		    UIO_USERSPACE, &buf);
-	} else {
-		LCONVPATHEXIST_AT(args->pathname, &path, dirfd);
-		error = linux_kern_statat(td, flags, dirfd, path, UIO_SYSSPACE, &buf);
-		LFREEPATH(path);
-	}
+	error = linux_kern_statat(td, flags, dirfd, args->pathname,
+	    UIO_USERSPACE, &buf);
 	if (error == 0)
 		error = statx_copyout(&buf, args->statxbuf);
 

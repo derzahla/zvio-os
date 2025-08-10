@@ -97,9 +97,7 @@ static driver_t ti_mbox_driver = {
 	sizeof(struct ti_mbox_softc)
 };
 
-static devclass_t ti_mbox_devclass;
-
-DRIVER_MODULE(ti_mbox, simplebus, ti_mbox_driver, ti_mbox_devclass, 0, 0);
+DRIVER_MODULE(ti_mbox, simplebus, ti_mbox_driver, 0, 0);
 MODULE_DEPEND(ti_mbox, ti_sysc, 1, 1, 1);
 
 static __inline uint32_t
@@ -223,10 +221,7 @@ ti_mbox_detach(device_t dev)
 static void
 ti_mbox_intr(void *arg)
 {
-	struct ti_mbox_softc *sc;
-
-	sc = arg;
-	DPRINTF("interrupt %p", sc);
+	DPRINTF("interrupt %p", arg);
 }
 
 static int

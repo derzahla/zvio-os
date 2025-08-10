@@ -3,7 +3,6 @@
 --
 -- Copyright (c) 2015 Pedro Souza <pedrosouza@freebsd.org>
 -- Copyright (c) 2018 Kyle Evans <kevans@FreeBSD.org>
--- Copyright (c) 2019 iXsystems, Inc.
 -- All rights reserved.
 --
 -- Redistribution and use in source and binary forms, with or without
@@ -62,26 +61,8 @@ local function bootenvSet(env)
 	end
 end
 
-local function serialboot()
-	if core.isUEFIBoot() then
-		if loader.getenv("efi_8250_uid") then
-			-- Use only comconsole if an efi serial port is present
-			-- so we don't duplicate our output in loader.
-			loader.setenv("console", "comconsole")
-		else
-			loader.setenv("console", "comconsole,efi")
-		end
-	else
-		loader.setenv("console", "comconsole,vidconsole")
-	end
-	loader.setenv("comconsole_speed", "115200")
-	loader.setenv("boot_multicons", "YES")
-	loader.setenv("boot_serial", "YES")
-	core.boot()
-end
-
-local function productname()
-	return loader.getenv("product") or "FreeBSD"
+local function multiUserPrompt()
+	return loader.getenv("loader_menu_multi_user_prompt") or "Multi user"
 end
 
 -- Module exports
@@ -141,7 +122,7 @@ menu.boot_environments = {
 				if is_default then
 					name_color = color.escapefg(color.GREEN)
 				else
-					name_color = color.escapefg(color.BLUE)
+					name_color = color.escapefg(color.CYAN)
 				end
 				bootenv_name = bootenv_name .. name_color ..
 				    choice .. color.resetfg()
@@ -195,7 +176,7 @@ menu.boot_options = {
 		-- acpi
 		{
 			entry_type = core.MENU_ENTRY,
-			visible = core.isSystem386,
+			visible = core.hasACPI,
 			name = function()
 				return OnOff(color.highlight("A") ..
 				    "CPI       :", core.acpi)
@@ -239,19 +220,36 @@ menu.boot_options = {
 menu.welcome = {
 	entries = function()
 		local menu_entries = menu.welcome.all_entries
+		local multi_user = menu_entries.multi_user
+		local single_user = menu_entries.single_user
 		local boot_entry_1, boot_entry_2
 		if core.isSingleUserBoot() then
-			boot_entry_1 = menu_entries.single_user
-			boot_entry_2 = menu_entries.single_serial
+			-- Swap the first two menu items on single user boot.
+			-- We'll cache the alternate entries for performance.
+			local alts = menu_entries.alts
+			if alts == nil then
+				single_user = core.deepCopyTable(single_user)
+				multi_user = core.deepCopyTable(multi_user)
+				single_user.name = single_user.alternate_name
+				multi_user.name = multi_user.alternate_name
+				menu_entries.alts = {
+					single_user = single_user,
+					multi_user = multi_user,
+				}
+			else
+				single_user = alts.single_user
+				multi_user = alts.multi_user
+			end
+			boot_entry_1, boot_entry_2 = single_user, multi_user
 		else
-			boot_entry_1 = menu_entries.multi_user
-			boot_entry_2 = menu_entries.multi_serial
+			boot_entry_1, boot_entry_2 = multi_user, single_user
 		end
 		return {
 			boot_entry_1,
 			boot_entry_2,
 			menu_entries.prompt,
 			menu_entries.reboot,
+			menu_entries.console,
 			{
 				entry_type = core.MENU_SEPARATOR,
 			},
@@ -261,15 +259,29 @@ menu.welcome = {
 			},
 			menu_entries.kernel_options,
 			menu_entries.boot_options,
+			menu_entries.zpool_checkpoints,
 			menu_entries.boot_envs,
+			menu_entries.chainload,
+			menu_entries.vendor,
+			{
+				entry_type = core.MENU_SEPARATOR,
+			},
+			menu_entries.loader_needs_upgrade,
 		}
 	end,
 	all_entries = {
 		multi_user = {
 			entry_type = core.MENU_ENTRY,
-			name = color.highlight("B") .. "oot " ..
-			    productname() .. " " ..
-			    color.highlight("[Enter]"),
+			name = function()
+				return color.highlight("B") .. "oot " ..
+				    multiUserPrompt() .. " " ..
+				    color.highlight("[Enter]")
+			end,
+			-- Not a standard menu entry function!
+			alternate_name = function()
+				return color.highlight("B") .. "oot " ..
+				    multiUserPrompt()
+			end,
 			func = function()
 				core.setSingleUser(false)
 				core.boot()
@@ -278,35 +290,25 @@ menu.welcome = {
 		},
 		single_user = {
 			entry_type = core.MENU_ENTRY,
-			name = color.highlight("B") .. "oot " ..
-			    productname() .. " (Single User) " ..
-			    color.highlight("[Enter]"),
+			name = "Boot " .. color.highlight("S") .. "ingle user",
+			-- Not a standard menu entry function!
+			alternate_name = "Boot " .. color.highlight("S") ..
+			    "ingle user " .. color.highlight("[Enter]"),
 			func = function()
 				core.setSingleUser(true)
 				core.boot()
 			end,
-			alias = {"b", "B"},
-		},
-		multi_serial = {
-			entry_type = core.MENU_ENTRY,
-			name = "Boot " .. productname() ..
-			    " (" .. color.highlight("S") .. "erial Console)",
-			func = function()
-				core.setSingleUser(false)
-				serialboot()
-			end,
 			alias = {"s", "S"},
 		},
-		single_serial = {
+		console = {
 			entry_type = core.MENU_ENTRY,
-			name = "Boot " .. productname() ..
-			    " (" .. color.highlight("S") .. "erial Console," ..
-			    " Single User)",
-			func = function()
-				core.setSingleUser(true)
-				serialboot()
+			name = function()
+				return color.highlight("C") .. "ons: " .. core.getConsoleName()
 			end,
-			alias = {"s", "S"},
+			func = function()
+				core.nextConsoleChoice()
+			end,
+			alias = {"c", "C"},
 		},
 		prompt = {
 			entry_type = core.MENU_RETURN,
@@ -340,7 +342,7 @@ menu.welcome = {
 					name_color = color.escapefg(color.GREEN)
 					kernel_name = "default/"
 				else
-					name_color = color.escapefg(color.BLUE)
+					name_color = color.escapefg(color.CYAN)
 				end
 				kernel_name = kernel_name .. name_color ..
 				    choice .. color.resetfg()
@@ -361,6 +363,32 @@ menu.welcome = {
 			name = "Boot " .. color.highlight("O") .. "ptions",
 			submenu = menu.boot_options,
 			alias = {"o", "O"},
+		},
+		zpool_checkpoints = {
+			entry_type = core.MENU_ENTRY,
+			name = function()
+				local rewind = "No"
+				if core.isRewinded() then
+					rewind = "Yes"
+				end
+				return "Rewind ZFS " .. color.highlight("C") ..
+					"heckpoint: " .. rewind
+			end,
+			func = function()
+				core.changeRewindCheckpoint()
+				if core.isRewinded() then
+					bootenvSet(
+					    core.bootenvDefaultRewinded())
+				else
+					bootenvSet(core.bootenvDefault())
+				end
+				config.setCarouselIndex("be_active", 1)
+			end,
+			visible = function()
+				return core.isZFSBoot() and
+				    core.isCheckpointed()
+			end,
+			alias = {"c", "C"},
 		},
 		boot_envs = {
 			entry_type = core.MENU_SUBMENU,
@@ -386,6 +414,15 @@ menu.welcome = {
 				return loader.getenv('chain_disk') ~= nil
 			end,
 			alias = {"l", "L"},
+		},
+		loader_needs_upgrade = {
+			entry_type = core.MENU_SEPARATOR,
+			name = function()
+				return color.highlight("Loader needs to be updated")
+			end,
+			visible = function()
+				return core.loaderTooOld()
+			end
 		},
 		vendor = {
 			entry_type = core.MENU_ENTRY,
@@ -493,12 +530,13 @@ function menu.run()
 	drawn_menu = nil
 
 	screen.defcursor()
+	-- We explicitly want the newline print adds
 	print("Exiting menu!")
 end
 
 function menu.autoboot(delay)
 	local x = loader.getenv("loader_menu_timeout_x") or 4
-	local y = loader.getenv("loader_menu_timeout_y") or 23
+	local y = loader.getenv("loader_menu_timeout_y") or 24
 	local endtime = loader.time() + delay
 	local time
 	local last
@@ -507,7 +545,7 @@ function menu.autoboot(delay)
 		if last == nil or last ~= time then
 			last = time
 			screen.setcursor(x, y)
-			print("Autoboot in " .. time ..
+			printc("Autoboot in " .. time ..
 			    " seconds. [Space] to pause ")
 			screen.defcursor()
 		end
@@ -516,9 +554,12 @@ function menu.autoboot(delay)
 			if ch == core.KEY_ENTER then
 				break
 			else
-				-- erase autoboot msg
-				screen.setcursor(0, y)
-				print(string.rep(" ", 80))
+				-- Erase autoboot msg.  While real VT100s
+				-- wouldn't scroll when receiving a char with
+				-- the cursor at (79, 24), bad emulators do.
+				-- Avoid the issue by stopping at 79.
+				screen.setcursor(1, y)
+				printc(string.rep(" ", 79))
 				screen.defcursor()
 				return ch
 			end

@@ -88,9 +88,8 @@ static driver_t onyx_driver = {
 	onyx_methods,
 	sizeof(struct onyx_softc)
 };
-static devclass_t onyx_devclass;
 
-DRIVER_MODULE(onyx, iicbus, onyx_driver, onyx_devclass, 0, 0);
+DRIVER_MODULE(onyx, iicbus, onyx_driver, 0, 0);
 MODULE_VERSION(onyx, 1);
 MODULE_DEPEND(onyx, iicbus, 1, 1, 1);
 
@@ -198,7 +197,6 @@ onyx_probe(device_t dev)
 	if (strcmp(name, "codec") == 0) {
 		if (iicbus_get_addr(dev) != PCM3052_IICADDR)
 			return (ENXIO);
-	} else if (strcmp(name, "codec") == 0) {
 		compat = ofw_bus_get_compat(dev);
 		if (compat == NULL || strcmp(compat, "pcm3052") != 0)
 			return (ENXIO);

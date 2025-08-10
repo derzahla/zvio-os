@@ -280,6 +280,11 @@ static int
 tegra_mc_detach(device_t dev)
 {
 	struct tegra_mc_softc *sc;
+	int error;
+
+	error = bus_generic_detach(dev);
+	if (error != 0)
+		return (error);
 
 	sc = device_get_softc(dev);
 	if (sc->irq_h != NULL)
@@ -290,7 +295,7 @@ tegra_mc_detach(device_t dev)
 		bus_release_resource(dev, SYS_RES_MEMORY, 0, sc->mem_res);
 
 	LOCK_DESTROY(sc);
-	return (bus_generic_detach(dev));
+	return (0);
 }
 
 static device_method_t tegra_mc_methods[] = {
@@ -302,8 +307,6 @@ static device_method_t tegra_mc_methods[] = {
 	DEVMETHOD_END
 };
 
-static devclass_t tegra_mc_devclass;
 static DEFINE_CLASS_0(mc, tegra_mc_driver, tegra_mc_methods,
     sizeof(struct tegra_mc_softc));
-DRIVER_MODULE(tegra_mc, simplebus, tegra_mc_driver, tegra_mc_devclass,
-    NULL, NULL);
+DRIVER_MODULE(tegra_mc, simplebus, tegra_mc_driver, NULL, NULL);

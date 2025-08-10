@@ -177,7 +177,8 @@ physmem_print_tables(void)
  *
  * Updates the value at *pavail with the sum of all pages in all hw regions.
  *
- * Returns the number of pages of non-excluded memory added to the avail list.
+ * Returns the number of entries in the avail list, which is twice the number
+ * of returned regions.
  */
 static size_t
 regions_to_avail(vm_paddr_t *avail, uint32_t exflags, size_t maxavail,
@@ -500,6 +501,20 @@ physmem_avail(vm_paddr_t *avail, size_t maxavail)
 	return (regions_to_avail(avail, EXFLAG_NOALLOC, maxavail, 0, NULL, NULL));
 }
 
+bool
+physmem_excluded(vm_paddr_t pa, vm_size_t sz)
+{
+	const struct region *exp;
+	size_t exi;
+
+	for (exi = 0, exp = exregions; exi < excnt; ++exi, ++exp) {
+		if (pa < exp->addr || pa + sz > exp->addr + exp->size)
+			continue;
+		return (true);
+	}
+	return (false);
+}
+
 #ifdef _KERNEL
 /*
  * Process all the regions added earlier into the global avail lists.
@@ -531,7 +546,7 @@ physmem_init_kernel_globals(void)
 #ifdef DDB
 #include <ddb/ddb.h>
 
-DB_SHOW_COMMAND(physmem, db_show_physmem)
+DB_SHOW_COMMAND_FLAGS(physmem, db_show_physmem, DB_CMD_MEMSAFE)
 {
 
 	physmem_dump_tables(db_printf);
@@ -568,7 +583,6 @@ ram_attach(device_t dev)
 {
 	vm_paddr_t avail_list[PHYS_AVAIL_COUNT];
 	rman_res_t start, end;
-	struct region *hwp;
 	int rid, i;
 
 	rid = 0;
@@ -591,30 +605,6 @@ ram_attach(device_t dev)
 		if (bus_alloc_resource(dev, SYS_RES_MEMORY, &rid, start, end,
 		    end - start, 0) == NULL)
 			panic("ram_attach: resource %d failed to attach", rid);
-		rid++;
-	}
-
-	/* Now, reserve the excluded memory regions. */
-	for (i = 0, hwp = exregions; i < excnt; i++, hwp++) {
-		start = hwp->addr;
-		end = hwp->addr + hwp->size;
-
-		if (bootverbose)
-			device_printf(dev,
-			    "reserving excluded region: %jx-%jx\n",
-			    (uintmax_t)start, (uintmax_t)(end - 1));
-
-		/*
-		 * Best-effort attempt to reserve the range. This may fail, as
-		 * sometimes the excluded ranges provided by the device tree
-		 * will cover or overlap some I/O range.
-		 */
-		if (bus_alloc_resource(dev, SYS_RES_MEMORY, &rid, start, end,
-		    end - start, 0) == NULL) {
-			if (bootverbose)
-				device_printf(dev, "failed to reserve region\n");
-			continue;
-		}
 		rid++;
 	}
 

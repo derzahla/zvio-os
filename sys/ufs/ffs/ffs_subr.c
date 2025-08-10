@@ -33,8 +33,11 @@
 
 #include <sys/cdefs.h>
 #include <sys/param.h>
+#include <sys/endian.h>
+#include <sys/limits.h>
 
 #ifndef _KERNEL
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -49,11 +52,6 @@ struct malloc_type;
 #define UFS_MALLOC(size, type, flags) malloc(size)
 #define UFS_FREE(ptr, type) free(ptr)
 #define maxphys MAXPHYS
-/*
- * Request standard superblock location in ffs_sbget
- */
-#define	STDSB			-1	/* Fail if check-hash is bad */
-#define	STDSB_NOHASHFAIL	-2	/* Ignore check-hash failure */
 
 #else /* _KERNEL */
 #include <sys/systm.h>
@@ -64,8 +62,8 @@ struct malloc_type;
 #include <sys/vnode.h>
 #include <sys/bio.h>
 #include <sys/buf.h>
-#include <sys/sysctl.h>
 #include <sys/ucred.h>
+#include <sys/sysctl.h>
 
 #include <ufs/ufs/quota.h>
 #include <ufs/ufs/inode.h>
@@ -128,8 +126,9 @@ ffs_update_dinode_ckhash(struct fs *fs, struct ufs2_dinode *dip)
  * the superblock and its associated data.
  */
 static off_t sblock_try[] = SBLOCKSEARCH;
-static int readsuper(void *, struct fs **, off_t, int, int,
+static int readsuper(void *, struct fs **, off_t, int,
 	int (*)(void *, off_t, void **, int));
+static void ffs_oldfscompat_read(struct fs *, ufs2_daddr_t);
 static int validate_sblock(struct fs *, int);
 
 /*
@@ -147,40 +146,43 @@ static int validate_sblock(struct fs *, int);
  *     EIO: non-existent or truncated superblock.
  *     EIO: error reading summary information.
  *     ENOENT: no usable known superblock found.
- *     ENOSPC: failed to allocate space for the superblock.
+ *     EILSEQ: filesystem with wrong byte order found.
+ *     ENOMEM: failed to allocate space for the superblock.
  *     EINVAL: The previous newfs operation on this volume did not complete.
  *         The administrator must complete newfs before using this volume.
  */
 int
-ffs_sbget(void *devfd, struct fs **fsp, off_t altsblock,
+ffs_sbget(void *devfd, struct fs **fsp, off_t sblock, int flags,
     struct malloc_type *filltype,
     int (*readfunc)(void *devfd, off_t loc, void **bufp, int size))
 {
 	struct fs *fs;
 	struct fs_summary_info *fs_si;
-	int i, error, size, blks;
+	int i, error;
+	uint64_t size, blks;
 	uint8_t *space;
 	int32_t *lp;
-	int chkhash;
 	char *buf;
 
 	fs = NULL;
 	*fsp = NULL;
-	if (altsblock >= 0) {
-		if ((error = readsuper(devfd, &fs, altsblock, 1, 0,
-		     readfunc)) != 0) {
+	if (sblock != UFS_STDSB) {
+		if ((error = readsuper(devfd, &fs, sblock,
+		    flags | UFS_ALTSBLK, readfunc)) != 0) {
 			if (fs != NULL)
 				UFS_FREE(fs, filltype);
 			return (error);
 		}
 	} else {
-		chkhash = 1;
-		if (altsblock == STDSB_NOHASHFAIL)
-			chkhash = 0;
 		for (i = 0; sblock_try[i] != -1; i++) {
-			if ((error = readsuper(devfd, &fs, sblock_try[i], 0,
-			     chkhash, readfunc)) == 0)
+			if ((error = readsuper(devfd, &fs, sblock_try[i],
+			     flags, readfunc)) == 0) {
+				if ((flags & UFS_NOCSUM) != 0) {
+					*fsp = fs;
+					return (0);
+				}
 				break;
+			}
 			if (fs != NULL) {
 				UFS_FREE(fs, filltype);
 				fs = NULL;
@@ -200,17 +202,16 @@ ffs_sbget(void *devfd, struct fs **fsp, off_t altsblock,
 	if (fs->fs_contigsumsize > 0)
 		size += fs->fs_ncg * sizeof(int32_t);
 	size += fs->fs_ncg * sizeof(uint8_t);
-	/* When running in libufs or libsa, UFS_MALLOC may fail */
-	if ((fs_si = UFS_MALLOC(sizeof(*fs_si), filltype, M_WAITOK)) == NULL) {
+	if ((fs_si = UFS_MALLOC(sizeof(*fs_si), filltype, M_NOWAIT)) == NULL) {
 		UFS_FREE(fs, filltype);
-		return (ENOSPC);
+		return (ENOMEM);
 	}
 	bzero(fs_si, sizeof(*fs_si));
 	fs->fs_si = fs_si;
-	if ((space = UFS_MALLOC(size, filltype, M_WAITOK)) == NULL) {
+	if ((space = UFS_MALLOC(size, filltype, M_NOWAIT)) == NULL) {
 		UFS_FREE(fs->fs_si, filltype);
 		UFS_FREE(fs, filltype);
-		return (ENOSPC);
+		return (ENOMEM);
 	}
 	fs->fs_csp = (struct csum *)space;
 	for (i = 0; i < blks; i += fs->fs_frag) {
@@ -250,8 +251,8 @@ ffs_sbget(void *devfd, struct fs **fsp, off_t altsblock,
  * Return zero on success or an errno on failure.
  */
 static int
-readsuper(void *devfd, struct fs **fsp, off_t sblockloc, int isaltsblk,
-    int chkhash, int (*readfunc)(void *devfd, off_t loc, void **bufp, int size))
+readsuper(void *devfd, struct fs **fsp, off_t sblockloc, int flags,
+    int (*readfunc)(void *devfd, off_t loc, void **bufp, int size))
 {
 	struct fs *fs;
 	int error, res;
@@ -270,10 +271,11 @@ readsuper(void *devfd, struct fs **fsp, off_t sblockloc, int isaltsblk,
 	 * that will be accessed. Here we fail the lookup so that we can
 	 * retry with the correct location for the UFS1 superblock.
 	 */
-	if (fs->fs_magic == FS_UFS1_MAGIC && !isaltsblk &&
+	if (fs->fs_magic == FS_UFS1_MAGIC && (flags & UFS_ALTSBLK) == 0 &&
 	    fs->fs_bsize == SBLOCK_UFS2 && sblockloc == SBLOCK_UFS2)
 		return (ENOENT);
-	if ((error = validate_sblock(fs, isaltsblk)) > 0)
+	ffs_oldfscompat_read(fs, sblockloc);
+	if ((error = validate_sblock(fs, flags)) > 0)
 		return (error);
 	/*
 	 * If the filesystem has been run on a kernel without
@@ -288,11 +290,16 @@ readsuper(void *devfd, struct fs **fsp, off_t sblockloc, int isaltsblk,
 	fs->fs_metackhash &= CK_SUPPORTED;
 	fs->fs_flags &= FS_SUPPORTED;
 	if (fs->fs_ckhash != (ckhash = ffs_calc_sbhash(fs))) {
+		if ((flags & (UFS_NOMSG | UFS_NOHASHFAIL)) ==
+		    (UFS_NOMSG | UFS_NOHASHFAIL))
+			return (0);
+		if ((flags & UFS_NOMSG) != 0)
+			return (EINTEGRITY);
 #ifdef _KERNEL
 		res = uprintf("Superblock check-hash failed: recorded "
 		    "check-hash 0x%x != computed check-hash 0x%x%s\n",
 		    fs->fs_ckhash, ckhash,
-		    chkhash == 0 ? " (Ignored)" : "");
+		    (flags & UFS_NOHASHFAIL) != 0 ? " (Ignored)" : "");
 #else
 		res = 0;
 #endif
@@ -304,9 +311,8 @@ readsuper(void *devfd, struct fs **fsp, off_t sblockloc, int isaltsblk,
 			printf("Superblock check-hash failed: recorded "
 			    "check-hash 0x%x != computed check-hash "
 			    "0x%x%s\n", fs->fs_ckhash, ckhash,
-			    chkhash == 0 ? " (Ignored)" : "");
-		/* STDSB_NOHASHFAIL */
-		if (chkhash == 0)
+			    (flags & UFS_NOHASHFAIL) ? " (Ignored)" : "");
+		if ((flags & UFS_NOHASHFAIL) != 0)
 			return (0);
 		return (EINTEGRITY);
 	}
@@ -318,6 +324,165 @@ readsuper(void *devfd, struct fs **fsp, off_t sblockloc, int isaltsblk,
 }
 
 /*
+ * Sanity checks for loading old filesystem superblocks.
+ * See ffs_oldfscompat_write below for unwound actions.
+ *
+ * XXX - Parts get retired eventually.
+ * Unfortunately new bits get added.
+ */
+static void
+ffs_oldfscompat_read(struct fs *fs, ufs2_daddr_t sblockloc)
+{
+	uint64_t maxfilesize;
+
+	/*
+	 * If not yet done, update fs_flags location and value of fs_sblockloc.
+	 */
+	if ((fs->fs_old_flags & FS_FLAGS_UPDATED) == 0) {
+		fs->fs_flags = fs->fs_old_flags;
+		fs->fs_old_flags |= FS_FLAGS_UPDATED;
+		fs->fs_sblockloc = sblockloc;
+	}
+	switch (fs->fs_magic) {
+	case FS_UFS2_MAGIC:
+		/* No changes for now */
+		break;
+
+	case FS_UFS1_MAGIC:
+		/*
+		 * If not yet done, update UFS1 superblock with new wider fields
+		 */
+		if (fs->fs_maxbsize != fs->fs_bsize) {
+			fs->fs_maxbsize = fs->fs_bsize;
+			fs->fs_time = fs->fs_old_time;
+			fs->fs_size = fs->fs_old_size;
+			fs->fs_dsize = fs->fs_old_dsize;
+			fs->fs_csaddr = fs->fs_old_csaddr;
+			fs->fs_cstotal.cs_ndir = fs->fs_old_cstotal.cs_ndir;
+			fs->fs_cstotal.cs_nbfree = fs->fs_old_cstotal.cs_nbfree;
+			fs->fs_cstotal.cs_nifree = fs->fs_old_cstotal.cs_nifree;
+			fs->fs_cstotal.cs_nffree = fs->fs_old_cstotal.cs_nffree;
+		}
+		if (fs->fs_old_inodefmt < FS_44INODEFMT) {
+			fs->fs_maxfilesize = ((uint64_t)1 << 31) - 1;
+			fs->fs_qbmask = ~fs->fs_bmask;
+			fs->fs_qfmask = ~fs->fs_fmask;
+		}
+		fs->fs_save_maxfilesize = fs->fs_maxfilesize;
+		maxfilesize = (uint64_t)0x80000000 * fs->fs_bsize - 1;
+		if (fs->fs_maxfilesize > maxfilesize)
+			fs->fs_maxfilesize = maxfilesize;
+		break;
+	}
+	/* Compatibility for old filesystems */
+	if (fs->fs_avgfilesize <= 0)
+		fs->fs_avgfilesize = AVFILESIZ;
+	if (fs->fs_avgfpdir <= 0)
+		fs->fs_avgfpdir = AFPDIR;
+}
+
+/*
+ * Unwinding superblock updates for old filesystems.
+ * See ffs_oldfscompat_read above for details.
+ *
+ * XXX - Parts get retired eventually.
+ * Unfortunately new bits get added.
+ */
+void
+ffs_oldfscompat_write(struct fs *fs)
+{
+
+	switch (fs->fs_magic) {
+	case FS_UFS1_MAGIC:
+		if (fs->fs_sblockloc != SBLOCK_UFS1 &&
+		    (fs->fs_old_flags & FS_FLAGS_UPDATED) == 0) {
+			printf(
+			"WARNING: %s: correcting fs_sblockloc from %jd to %d\n",
+			    fs->fs_fsmnt, fs->fs_sblockloc, SBLOCK_UFS1);
+			fs->fs_sblockloc = SBLOCK_UFS1;
+		}
+		/*
+		 * Copy back UFS2 updated fields that UFS1 inspects.
+		 */
+		fs->fs_old_time = fs->fs_time;
+		fs->fs_old_cstotal.cs_ndir = fs->fs_cstotal.cs_ndir;
+		fs->fs_old_cstotal.cs_nbfree = fs->fs_cstotal.cs_nbfree;
+		fs->fs_old_cstotal.cs_nifree = fs->fs_cstotal.cs_nifree;
+		fs->fs_old_cstotal.cs_nffree = fs->fs_cstotal.cs_nffree;
+		if (fs->fs_save_maxfilesize != 0)
+			fs->fs_maxfilesize = fs->fs_save_maxfilesize;
+		break;
+	case FS_UFS2_MAGIC:
+		if (fs->fs_sblockloc != SBLOCK_UFS2 &&
+		    (fs->fs_old_flags & FS_FLAGS_UPDATED) == 0) {
+			printf(
+			"WARNING: %s: correcting fs_sblockloc from %jd to %d\n",
+			    fs->fs_fsmnt, fs->fs_sblockloc, SBLOCK_UFS2);
+			fs->fs_sblockloc = SBLOCK_UFS2;
+		}
+		break;
+	}
+}
+
+/*
+ * Sanity checks for loading old filesystem inodes.
+ *
+ * XXX - Parts get retired eventually.
+ * Unfortunately new bits get added.
+ */
+static int prttimechgs = 0;
+#ifdef _KERNEL
+SYSCTL_NODE(_vfs, OID_AUTO, ffs, CTLFLAG_RW | CTLFLAG_MPSAFE, 0,
+    "FFS filesystem");
+SYSCTL_INT(_vfs_ffs, OID_AUTO, prttimechgs, CTLFLAG_RWTUN, &prttimechgs, 0,
+    "print UFS1 time changes made to inodes");
+#endif /* _KERNEL */
+bool
+ffs_oldfscompat_inode_read(struct fs *fs, union dinodep dp, time_t now)
+{
+	bool change;
+
+	change = false;
+	switch (fs->fs_magic) {
+	case FS_UFS2_MAGIC:
+		/* No changes for now */
+		break;
+
+	case FS_UFS1_MAGIC:
+		/*
+		 * With the change to unsigned time values in UFS1, times set
+		 * before Jan 1, 1970 will appear to be in the future. Check
+		 * for future times and set them to be the current time.
+		 */
+		if (dp.dp1->di_ctime > now) {
+			if (prttimechgs)
+				printf("ctime %ud changed to %ld\n",
+				    dp.dp1->di_ctime, (long)now);
+			dp.dp1->di_ctime = now;
+			change = true;
+		}
+		if (dp.dp1->di_mtime > now) {
+			if (prttimechgs)
+				printf("mtime %ud changed to %ld\n",
+				    dp.dp1->di_mtime, (long)now);
+			dp.dp1->di_mtime = now;
+			dp.dp1->di_ctime = now;
+			change = true;
+		}
+		if (dp.dp1->di_atime > now) {
+			if (prttimechgs)
+				printf("atime %ud changed to %ld\n",
+				    dp.dp1->di_atime, (long)now);
+			dp.dp1->di_atime = now;
+			dp.dp1->di_ctime = now;
+			change = true;
+		}
+		break;
+	}
+	return (change);
+}
+
+/*
  * Verify the filesystem values.
  */
 #define ILOG2(num)	(fls(num) - 1)
@@ -325,129 +490,206 @@ readsuper(void *devfd, struct fs **fsp, off_t sblockloc, int isaltsblk,
 #define MPRINT(...)	do { } while (0)
 #else
 #define MPRINT(...)	if (prtmsg) printf(__VA_ARGS__)
-/*
- * Print error messages when bad superblock values are found.
- */
-static int prtmsg = 1;
-#ifdef _KERNEL
-#ifdef FFS
-SYSCTL_DECL(_vfs_ffs);
-SYSCTL_INT(_vfs_ffs, OID_AUTO, prtsberrmsg, CTLFLAG_RWTUN, &prtmsg, 0,
-    "Print error messages when bad superblock values are found");
-#endif /* FFS */
-#endif /* _KERNEL */
-#endif /* STANDALONE_SMALL */
-#undef CHK
-#define CHK(lhs, op, rhs, fmt)						\
+#endif
+#define FCHK(lhs, op, rhs, fmt)						\
 	if (lhs op rhs) {						\
 		MPRINT("UFS%d superblock failed: %s (" #fmt ") %s %s ("	\
 		    #fmt ")\n", fs->fs_magic == FS_UFS1_MAGIC ? 1 : 2,	\
 		    #lhs, (intmax_t)lhs, #op, #rhs, (intmax_t)rhs);	\
+		if (error < 0)						\
+			return (ENOENT);				\
 		if (error == 0)						\
 			error = ENOENT;					\
 	}
-#define CHK2(lhs1, op1, rhs1, lhs2, op2, rhs2, fmt)			\
+#define WCHK(lhs, op, rhs, fmt)						\
+	if (lhs op rhs) {						\
+		MPRINT("UFS%d superblock failed: %s (" #fmt ") %s %s ("	\
+		    #fmt ")%s\n", fs->fs_magic == FS_UFS1_MAGIC ? 1 : 2,\
+		    #lhs, (intmax_t)lhs, #op, #rhs, (intmax_t)rhs, wmsg);\
+		if (error == 0)						\
+			error = warnerr;				\
+		if (warnerr == 0)					\
+			lhs = rhs;					\
+	}
+#define FCHK2(lhs1, op1, rhs1, lhs2, op2, rhs2, fmt)			\
 	if (lhs1 op1 rhs1 && lhs2 op2 rhs2) {				\
 		MPRINT("UFS%d superblock failed: %s (" #fmt ") %s %s ("	\
 		    #fmt ") && %s (" #fmt ") %s %s (" #fmt ")\n",	\
 		    fs->fs_magic == FS_UFS1_MAGIC ? 1 : 2, #lhs1,	\
 		    (intmax_t)lhs1, #op1, #rhs1, (intmax_t)rhs1, #lhs2,	\
 		    (intmax_t)lhs2, #op2, #rhs2, (intmax_t)rhs2);	\
+		if (error < 0)						\
+			return (ENOENT);				\
 		if (error == 0)						\
 			error = ENOENT;					\
 	}
 
 static int
-validate_sblock(struct fs *fs, int isaltsblk)
+validate_sblock(struct fs *fs, int flags)
 {
 	uint64_t i, sectorsize;
 	uint64_t maxfilesize, sizepb;
-	int error;
+	int error, prtmsg, warnerr;
+	char *wmsg;
 
 	error = 0;
 	sectorsize = dbtob(1);
-	if (fs->fs_magic == FS_UFS2_MAGIC) {
-		if (!isaltsblk)
-			CHK2(fs->fs_sblockactualloc, !=, SBLOCK_UFS2,
-			    fs->fs_sblockactualloc, !=, 0, %jd);
-		CHK(fs->fs_sblockloc, !=, SBLOCK_UFS2, %#jx);
-		CHK(fs->fs_maxsymlinklen, !=, ((UFS_NDADDR + UFS_NIADDR) *
-			sizeof(ufs2_daddr_t)), %jd);
-		CHK(fs->fs_nindir, !=, fs->fs_bsize / sizeof(ufs2_daddr_t),
+	prtmsg = ((flags & UFS_NOMSG) == 0);
+	warnerr = (flags & UFS_NOWARNFAIL) == UFS_NOWARNFAIL ? 0 : ENOENT;
+	wmsg = warnerr ? "" : " (Ignored)";
+	/*
+	 * Check for endian mismatch between machine and filesystem.
+	 */
+	if (((fs->fs_magic != FS_UFS2_MAGIC) &&
+	    (bswap32(fs->fs_magic) == FS_UFS2_MAGIC)) ||
+	    ((fs->fs_magic != FS_UFS1_MAGIC) &&
+	    (bswap32(fs->fs_magic) == FS_UFS1_MAGIC))) {
+		MPRINT("UFS superblock failed due to endian mismatch "
+		    "between machine and filesystem\n");
+		return(EILSEQ);
+	}
+	/*
+	 * If just validating for recovery, then do just the minimal
+	 * checks needed for the superblock fields needed to find
+	 * alternate superblocks.
+	 */
+	if ((flags & UFS_FSRONLY) == UFS_FSRONLY &&
+	    (fs->fs_magic == FS_UFS1_MAGIC || fs->fs_magic == FS_UFS2_MAGIC)) {
+		error = -1; /* fail on first error */
+		if (fs->fs_magic == FS_UFS2_MAGIC) {
+			FCHK(fs->fs_sblockloc, !=, SBLOCK_UFS2, %#jx);
+		} else if (fs->fs_magic == FS_UFS1_MAGIC) {
+			FCHK(fs->fs_sblockloc, <, 0, %jd);
+			FCHK(fs->fs_sblockloc, >, SBLOCK_UFS1, %jd);
+		}
+		FCHK(fs->fs_frag, <, 1, %jd);
+		FCHK(fs->fs_frag, >, MAXFRAG, %jd);
+		FCHK(fs->fs_bsize, <, MINBSIZE, %jd);
+		FCHK(fs->fs_bsize, >, MAXBSIZE, %jd);
+		FCHK(fs->fs_bsize, <, roundup(sizeof(struct fs), DEV_BSIZE),
 		    %jd);
-		CHK(fs->fs_inopb, !=,
+		FCHK(fs->fs_fsize, <, sectorsize, %jd);
+		FCHK(fs->fs_fsize * fs->fs_frag, !=, fs->fs_bsize, %jd);
+		FCHK(powerof2(fs->fs_fsize), ==, 0, %jd);
+		FCHK(fs->fs_sbsize, >, SBLOCKSIZE, %jd);
+		FCHK(fs->fs_sbsize, <, (signed)sizeof(struct fs), %jd);
+		FCHK(fs->fs_sbsize % sectorsize, !=, 0, %jd);
+		FCHK(fs->fs_fpg, <, 3 * fs->fs_frag, %jd);
+		FCHK(fs->fs_ncg, <, 1, %jd);
+		FCHK(fs->fs_fsbtodb, !=, ILOG2(fs->fs_fsize / sectorsize), %jd);
+		FCHK(fs->fs_old_cgoffset, <, 0, %jd);
+		FCHK2(fs->fs_old_cgoffset, >, 0, ~fs->fs_old_cgmask, <, 0, %jd);
+		FCHK(fs->fs_old_cgoffset * (~fs->fs_old_cgmask), >, fs->fs_fpg,
+		    %jd);
+		FCHK(fs->fs_sblkno, !=, roundup(
+		    howmany(fs->fs_sblockloc + SBLOCKSIZE, fs->fs_fsize),
+		    fs->fs_frag), %jd);
+		FCHK(CGSIZE(fs), >, fs->fs_bsize, %jd);
+		/* Only need to validate these if reading in csum data */
+		if ((flags & UFS_NOCSUM) != 0)
+			return (error);
+		FCHK((uint64_t)fs->fs_ipg * fs->fs_ncg, >,
+		    (((int64_t)(1)) << 32) - INOPB(fs), %jd);
+		FCHK(fs->fs_cstotal.cs_nifree, <, 0, %jd);
+		FCHK(fs->fs_cstotal.cs_nifree, >,
+		    (uint64_t)fs->fs_ipg * fs->fs_ncg, %jd);
+		FCHK(fs->fs_cstotal.cs_ndir, >,
+		    ((uint64_t)fs->fs_ipg * fs->fs_ncg) -
+		    fs->fs_cstotal.cs_nifree, %jd);
+		FCHK(fs->fs_size, <, 8 * fs->fs_frag, %jd);
+		FCHK(fs->fs_size, <=, ((int64_t)fs->fs_ncg - 1) * fs->fs_fpg,
+		    %jd);
+		FCHK(fs->fs_size, >, (int64_t)fs->fs_ncg * fs->fs_fpg, %jd);
+		FCHK(fs->fs_csaddr, <, 0, %jd);
+		FCHK(fs->fs_cssize, !=,
+		    fragroundup(fs, fs->fs_ncg * sizeof(struct csum)), %jd);
+		FCHK(fs->fs_csaddr + howmany(fs->fs_cssize, fs->fs_fsize), >,
+		    fs->fs_size, %jd);
+		FCHK(fs->fs_csaddr, <, cgdmin(fs, dtog(fs, fs->fs_csaddr)),
+		    %jd);
+		FCHK(dtog(fs, fs->fs_csaddr + howmany(fs->fs_cssize,
+		    fs->fs_fsize)), >, dtog(fs, fs->fs_csaddr), %jd);
+		return (error);
+	}
+	if (fs->fs_magic == FS_UFS2_MAGIC) {
+		if ((flags & UFS_ALTSBLK) == 0)
+			FCHK2(fs->fs_sblockactualloc, !=, SBLOCK_UFS2,
+			    fs->fs_sblockactualloc, !=, 0, %jd);
+		FCHK(fs->fs_sblockloc, !=, SBLOCK_UFS2, %#jx);
+		FCHK(fs->fs_maxsymlinklen, !=, ((UFS_NDADDR + UFS_NIADDR) *
+			sizeof(ufs2_daddr_t)), %jd);
+		FCHK(fs->fs_nindir, !=, fs->fs_bsize / sizeof(ufs2_daddr_t),
+		    %jd);
+		FCHK(fs->fs_inopb, !=,
 		    fs->fs_bsize / sizeof(struct ufs2_dinode), %jd);
 	} else if (fs->fs_magic == FS_UFS1_MAGIC) {
-		if (!isaltsblk)
-			CHK(fs->fs_sblockactualloc, >, SBLOCK_UFS1, %jd);
-		CHK(fs->fs_sblockloc, <, 0, %jd);
-		CHK(fs->fs_sblockloc, >, SBLOCK_UFS1, %jd);
-		CHK(fs->fs_nindir, !=, fs->fs_bsize / sizeof(ufs1_daddr_t),
+		if ((flags & UFS_ALTSBLK) == 0)
+			FCHK(fs->fs_sblockactualloc, >, SBLOCK_UFS1, %jd);
+		FCHK(fs->fs_sblockloc, <, 0, %jd);
+		FCHK(fs->fs_sblockloc, >, SBLOCK_UFS1, %jd);
+		FCHK(fs->fs_nindir, !=, fs->fs_bsize / sizeof(ufs1_daddr_t),
 		    %jd);
-		CHK(fs->fs_inopb, !=,
+		FCHK(fs->fs_inopb, !=,
 		    fs->fs_bsize / sizeof(struct ufs1_dinode), %jd);
-		CHK(fs->fs_maxsymlinklen, !=, ((UFS_NDADDR + UFS_NIADDR) *
+		FCHK(fs->fs_maxsymlinklen, !=, ((UFS_NDADDR + UFS_NIADDR) *
 			sizeof(ufs1_daddr_t)), %jd);
-		CHK(fs->fs_old_inodefmt, !=, FS_44INODEFMT, %jd);
-		CHK(fs->fs_old_rotdelay, !=, 0, %jd);
-		CHK(fs->fs_old_rps, !=, 60, %jd);
-		CHK(fs->fs_old_nspf, !=, fs->fs_fsize / sectorsize, %jd);
-		CHK(fs->fs_old_cpg, !=, 1, %jd);
-		CHK(fs->fs_old_interleave, !=, 1, %jd);
-		CHK(fs->fs_old_trackskew, !=, 0, %jd);
-		CHK(fs->fs_old_cpc, !=, 0, %jd);
-		CHK(fs->fs_old_postblformat, !=, 1, %jd);
-		CHK(fs->fs_old_nrpos, !=, 1, %jd);
-		CHK(fs->fs_old_spc, !=, fs->fs_fpg * fs->fs_old_nspf, %jd);
-		CHK(fs->fs_old_nsect, !=, fs->fs_old_spc, %jd);
-		CHK(fs->fs_old_npsect, !=, fs->fs_old_spc, %jd);
-		CHK(fs->fs_old_ncyl, !=, fs->fs_ncg, %jd);
+		WCHK(fs->fs_old_inodefmt, !=, FS_44INODEFMT, %jd);
+		WCHK(fs->fs_old_rotdelay, !=, 0, %jd);
+		WCHK(fs->fs_old_rps, !=, 60, %jd);
+		WCHK(fs->fs_old_nspf, !=, fs->fs_fsize / sectorsize, %jd);
+		WCHK(fs->fs_old_interleave, !=, 1, %jd);
+		WCHK(fs->fs_old_trackskew, !=, 0, %jd);
+		WCHK(fs->fs_old_cpc, !=, 0, %jd);
+		WCHK(fs->fs_old_postblformat, !=, 1, %jd);
+		FCHK(fs->fs_old_nrpos, !=, 1, %jd);
+		WCHK(fs->fs_old_nsect, !=, fs->fs_old_spc, %jd);
+		WCHK(fs->fs_old_npsect, !=, fs->fs_old_spc, %jd);
 	} else {
 		/* Bad magic number, so assume not a superblock */
 		return (ENOENT);
 	}
-	CHK(fs->fs_bsize, <, MINBSIZE, %jd);
-	CHK(fs->fs_bsize, >, MAXBSIZE, %jd);
-	CHK(fs->fs_bsize, <, roundup(sizeof(struct fs), DEV_BSIZE), %jd);
-	CHK(powerof2(fs->fs_bsize), ==, 0, %jd);
-	CHK(fs->fs_frag, <, 1, %jd);
-	CHK(fs->fs_frag, >, MAXFRAG, %jd);
-	CHK(fs->fs_frag, !=, numfrags(fs, fs->fs_bsize), %jd);
-	CHK(fs->fs_fsize, <, sectorsize, %jd);
-	CHK(fs->fs_fsize * fs->fs_frag, !=, fs->fs_bsize, %jd);
-	CHK(powerof2(fs->fs_fsize), ==, 0, %jd);
-	CHK(fs->fs_fpg, <, 3 * fs->fs_frag, %jd);
-	CHK(fs->fs_ncg, <, 1, %jd);
-	CHK(fs->fs_ipg, <, fs->fs_inopb, %jd);
-	CHK((uint64_t)fs->fs_ipg * fs->fs_ncg, >,
+	FCHK(fs->fs_bsize, <, MINBSIZE, %jd);
+	FCHK(fs->fs_bsize, >, MAXBSIZE, %jd);
+	FCHK(fs->fs_bsize, <, roundup(sizeof(struct fs), DEV_BSIZE), %jd);
+	FCHK(powerof2(fs->fs_bsize), ==, 0, %jd);
+	FCHK(fs->fs_frag, <, 1, %jd);
+	FCHK(fs->fs_frag, >, MAXFRAG, %jd);
+	FCHK(fs->fs_frag, !=, numfrags(fs, fs->fs_bsize), %jd);
+	FCHK(fs->fs_fsize, <, sectorsize, %jd);
+	FCHK(fs->fs_fsize * fs->fs_frag, !=, fs->fs_bsize, %jd);
+	FCHK(powerof2(fs->fs_fsize), ==, 0, %jd);
+	FCHK(fs->fs_fpg, <, 3 * fs->fs_frag, %jd);
+	FCHK(fs->fs_ncg, <, 1, %jd);
+	FCHK(fs->fs_ipg, <, fs->fs_inopb, %jd);
+	FCHK((uint64_t)fs->fs_ipg * fs->fs_ncg, >,
 	    (((int64_t)(1)) << 32) - INOPB(fs), %jd);
-	CHK(fs->fs_cstotal.cs_nifree, <, 0, %jd);
-	CHK(fs->fs_cstotal.cs_nifree, >, (uint64_t)fs->fs_ipg * fs->fs_ncg,
+	FCHK(fs->fs_cstotal.cs_nifree, <, 0, %jd);
+	FCHK(fs->fs_cstotal.cs_nifree, >, (uint64_t)fs->fs_ipg * fs->fs_ncg,
 	    %jd);
-	CHK(fs->fs_cstotal.cs_ndir, <, 0, %jd);
-	CHK(fs->fs_cstotal.cs_ndir, >,
+	FCHK(fs->fs_cstotal.cs_ndir, <, 0, %jd);
+	FCHK(fs->fs_cstotal.cs_ndir, >,
 	    ((uint64_t)fs->fs_ipg * fs->fs_ncg) - fs->fs_cstotal.cs_nifree,
 	    %jd);
-	CHK(fs->fs_sbsize, >, SBLOCKSIZE, %jd);
-	CHK(fs->fs_sbsize, <, (unsigned)sizeof(struct fs), %jd);
+	FCHK(fs->fs_sbsize, >, SBLOCKSIZE, %jd);
+	FCHK(fs->fs_sbsize, <, (signed)sizeof(struct fs), %jd);
 	/* fix for misconfigured filesystems */
 	if (fs->fs_maxbsize == 0)
 		fs->fs_maxbsize = fs->fs_bsize;
-	CHK(fs->fs_maxbsize, <, fs->fs_bsize, %jd);
-	CHK(powerof2(fs->fs_maxbsize), ==, 0, %jd);
-	CHK(fs->fs_maxbsize, >, FS_MAXCONTIG * fs->fs_bsize, %jd);
-	CHK(fs->fs_bmask, !=, ~(fs->fs_bsize - 1), %#jx);
-	CHK(fs->fs_fmask, !=, ~(fs->fs_fsize - 1), %#jx);
-	CHK(fs->fs_qbmask, !=, ~fs->fs_bmask, %#jx);
-	CHK(fs->fs_qfmask, !=, ~fs->fs_fmask, %#jx);
-	CHK(fs->fs_bshift, !=, ILOG2(fs->fs_bsize), %jd);
-	CHK(fs->fs_fshift, !=, ILOG2(fs->fs_fsize), %jd);
-	CHK(fs->fs_fragshift, !=, ILOG2(fs->fs_frag), %jd);
-	CHK(fs->fs_fsbtodb, !=, ILOG2(fs->fs_fsize / sectorsize), %jd);
-	CHK(fs->fs_old_cgoffset, <, 0, %jd);
-	CHK2(fs->fs_old_cgoffset, >, 0, ~fs->fs_old_cgmask, <, 0, %jd);
-	CHK(fs->fs_old_cgoffset * (~fs->fs_old_cgmask), >, fs->fs_fpg, %jd);
-	CHK(CGSIZE(fs), >, fs->fs_bsize, %jd);
+	FCHK(fs->fs_maxbsize, <, fs->fs_bsize, %jd);
+	FCHK(powerof2(fs->fs_maxbsize), ==, 0, %jd);
+	FCHK(fs->fs_maxbsize, >, FS_MAXCONTIG * fs->fs_bsize, %jd);
+	FCHK(fs->fs_bmask, !=, ~(fs->fs_bsize - 1), %#jx);
+	FCHK(fs->fs_fmask, !=, ~(fs->fs_fsize - 1), %#jx);
+	FCHK(fs->fs_qbmask, !=, ~fs->fs_bmask, %#jx);
+	FCHK(fs->fs_qfmask, !=, ~fs->fs_fmask, %#jx);
+	FCHK(fs->fs_bshift, !=, ILOG2(fs->fs_bsize), %jd);
+	FCHK(fs->fs_fshift, !=, ILOG2(fs->fs_fsize), %jd);
+	FCHK(fs->fs_fragshift, !=, ILOG2(fs->fs_frag), %jd);
+	FCHK(fs->fs_fsbtodb, !=, ILOG2(fs->fs_fsize / sectorsize), %jd);
+	FCHK(fs->fs_old_cgoffset, <, 0, %jd);
+	FCHK2(fs->fs_old_cgoffset, >, 0, ~fs->fs_old_cgmask, <, 0, %jd);
+	FCHK(fs->fs_old_cgoffset * (~fs->fs_old_cgmask), >, fs->fs_fpg, %jd);
+	FCHK(CGSIZE(fs), >, fs->fs_bsize, %jd);
 	/*
 	 * If anything has failed up to this point, it is usafe to proceed
 	 * as checks below may divide by zero or make other fatal calculations.
@@ -455,37 +697,37 @@ validate_sblock(struct fs *fs, int isaltsblk)
 	 */
 	if (error)
 		return (error);
-	CHK(fs->fs_sbsize % dbtob(1), !=, 0, %jd);
-	CHK(fs->fs_ipg % fs->fs_inopb, !=, 0, %jd);
-	CHK(fs->fs_sblkno, !=, roundup(
+	FCHK(fs->fs_sbsize % sectorsize, !=, 0, %jd);
+	FCHK(fs->fs_ipg % fs->fs_inopb, !=, 0, %jd);
+	FCHK(fs->fs_sblkno, !=, roundup(
 	    howmany(fs->fs_sblockloc + SBLOCKSIZE, fs->fs_fsize),
 	    fs->fs_frag), %jd);
-	CHK(fs->fs_cblkno, !=, fs->fs_sblkno +
+	FCHK(fs->fs_cblkno, !=, fs->fs_sblkno +
 	    roundup(howmany(SBLOCKSIZE, fs->fs_fsize), fs->fs_frag), %jd);
-	CHK(fs->fs_iblkno, !=, fs->fs_cblkno + fs->fs_frag, %jd);
-	CHK(fs->fs_dblkno, !=, fs->fs_iblkno + fs->fs_ipg / INOPF(fs), %jd);
-	CHK(fs->fs_cgsize, >, fs->fs_bsize, %jd);
-	CHK(fs->fs_cgsize, <, fs->fs_fsize, %jd);
-	CHK(fs->fs_cgsize % fs->fs_fsize, !=, 0, %jd);
+	FCHK(fs->fs_iblkno, !=, fs->fs_cblkno + fs->fs_frag, %jd);
+	FCHK(fs->fs_dblkno, !=, fs->fs_iblkno + fs->fs_ipg / INOPF(fs), %jd);
+	FCHK(fs->fs_cgsize, >, fs->fs_bsize, %jd);
+	FCHK(fs->fs_cgsize, <, fs->fs_fsize, %jd);
+	FCHK(fs->fs_cgsize % fs->fs_fsize, !=, 0, %jd);
 	/*
 	 * This test is valid, however older versions of growfs failed
 	 * to correctly update fs_dsize so will fail this test. Thus we
 	 * exclude it from the requirements.
 	 */
 #ifdef notdef
-	CHK(fs->fs_dsize, !=, fs->fs_size - fs->fs_sblkno -
+	WCHK(fs->fs_dsize, !=, fs->fs_size - fs->fs_sblkno -
 		fs->fs_ncg * (fs->fs_dblkno - fs->fs_sblkno) -
 		howmany(fs->fs_cssize, fs->fs_fsize), %jd);
 #endif
-	CHK(fs->fs_metaspace, <, 0, %jd);
-	CHK(fs->fs_metaspace, >, fs->fs_fpg / 2, %jd);
-	CHK(fs->fs_minfree, >, 99, %jd%%);
+	WCHK(fs->fs_metaspace, <, 0, %jd);
+	WCHK(fs->fs_metaspace, >, fs->fs_fpg / 2, %jd);
+	WCHK(fs->fs_minfree, >, 99, %jd%%);
 	maxfilesize = fs->fs_bsize * UFS_NDADDR - 1;
 	for (sizepb = fs->fs_bsize, i = 0; i < UFS_NIADDR; i++) {
 		sizepb *= NINDIR(fs);
 		maxfilesize += sizepb;
 	}
-	CHK(fs->fs_maxfilesize, !=, maxfilesize, %jd);
+	WCHK(fs->fs_maxfilesize, >, maxfilesize, %jd);
 	/*
 	 * These values have a tight interaction with each other that
 	 * makes it hard to tightly bound them. So we can only check
@@ -497,16 +739,23 @@ validate_sblock(struct fs *fs, int isaltsblk)
 	 * that the summary information size is correct and that it starts
 	 * and ends in the data area of the same cylinder group.
 	 */
-	CHK(fs->fs_size, <, 8 * fs->fs_frag, %jd);
-	CHK(fs->fs_size, <=, ((int64_t)fs->fs_ncg - 1) * fs->fs_fpg, %jd);
-	CHK(fs->fs_size, >, (int64_t)fs->fs_ncg * fs->fs_fpg, %jd);
-	CHK(fs->fs_csaddr, <, 0, %jd);
-	CHK(fs->fs_cssize, !=,
+	FCHK(fs->fs_size, <, 8 * fs->fs_frag, %jd);
+	FCHK(fs->fs_size, <=, ((int64_t)fs->fs_ncg - 1) * fs->fs_fpg, %jd);
+	FCHK(fs->fs_size, >, (int64_t)fs->fs_ncg * fs->fs_fpg, %jd);
+	/*
+	 * If we are not requested to read in the csum data stop here
+	 * as the correctness of the remaining values is only important
+	 * to bound the space needed to be allocated to hold the csum data.
+	 */
+	if ((flags & UFS_NOCSUM) != 0)
+		return (error);
+	FCHK(fs->fs_csaddr, <, 0, %jd);
+	FCHK(fs->fs_cssize, !=,
 	    fragroundup(fs, fs->fs_ncg * sizeof(struct csum)), %jd);
-	CHK(fs->fs_csaddr + howmany(fs->fs_cssize, fs->fs_fsize), >,
+	FCHK(fs->fs_csaddr + howmany(fs->fs_cssize, fs->fs_fsize), >,
 	    fs->fs_size, %jd);
-	CHK(fs->fs_csaddr, <, cgdmin(fs, dtog(fs, fs->fs_csaddr)), %jd);
-	CHK(dtog(fs, fs->fs_csaddr + howmany(fs->fs_cssize, fs->fs_fsize)), >,
+	FCHK(fs->fs_csaddr, <, cgdmin(fs, dtog(fs, fs->fs_csaddr)), %jd);
+	FCHK(dtog(fs, fs->fs_csaddr + howmany(fs->fs_cssize, fs->fs_fsize)), >,
 	    dtog(fs, fs->fs_csaddr), %jd);
 	/*
 	 * With file system clustering it is possible to allocate
@@ -527,12 +776,172 @@ validate_sblock(struct fs *fs, int isaltsblk)
 	 * those (mostly 32-bit machines) can (very slowly) handle I/O
 	 * requests that exceed maxphys.
 	 */
-	CHK(fs->fs_maxcontig, <, 0, %jd);
-	CHK(fs->fs_maxcontig, >, MAX(256, maxphys / fs->fs_bsize), %jd);
-	CHK2(fs->fs_maxcontig, ==, 0, fs->fs_contigsumsize, !=, 0, %jd);
-	CHK2(fs->fs_maxcontig, >, 1, fs->fs_contigsumsize, !=,
+	WCHK(fs->fs_maxcontig, <, 0, %jd);
+	WCHK(fs->fs_maxcontig, >, MAX(256, maxphys / fs->fs_bsize), %jd);
+	FCHK2(fs->fs_maxcontig, ==, 0, fs->fs_contigsumsize, !=, 0, %jd);
+	FCHK2(fs->fs_maxcontig, >, 1, fs->fs_contigsumsize, !=,
 	    MIN(fs->fs_maxcontig, FS_MAXCONTIG), %jd);
 	return (error);
+}
+
+/*
+ * Make an extensive search to find a superblock. If the superblock
+ * in the standard place cannot be used, try looking for one of the
+ * backup superblocks.
+ *
+ * Flags are made up of the following or'ed together options:
+ *
+ * UFS_NOMSG indicates that superblock inconsistency error messages
+ *    should not be printed.
+ *
+ * UFS_NOCSUM causes only the superblock itself to be returned, but does
+ *    not read in any auxillary data structures like the cylinder group
+ *    summary information.
+ */
+int
+ffs_sbsearch(void *devfd, struct fs **fsp, int reqflags,
+    struct malloc_type *filltype,
+    int (*readfunc)(void *devfd, off_t loc, void **bufp, int size))
+{
+	struct fsrecovery *fsr;
+	struct fs *protofs;
+	void *fsrbuf;
+	char *cp;
+	long nocsum, flags, msg, cg;
+	off_t sblk, secsize;
+	int error;
+
+	msg = (reqflags & UFS_NOMSG) == 0;
+	nocsum = reqflags & UFS_NOCSUM;
+	/*
+	 * Try normal superblock read and return it if it works.
+	 *
+	 * Suppress messages if it fails until we find out if
+	 * failure can be avoided.
+	 */
+	flags = UFS_NOMSG | nocsum;
+	error = ffs_sbget(devfd, fsp, UFS_STDSB, flags, filltype, readfunc);
+	/*
+	 * If successful or endian error, no need to try further.
+	 */
+	if (error == 0 || error == EILSEQ) {
+		if (msg && error == EILSEQ)
+			printf("UFS superblock failed due to endian mismatch "
+			    "between machine and filesystem\n");
+		return (error);
+	}
+	/*
+	 * First try: ignoring hash failures.
+	 */
+	flags |= UFS_NOHASHFAIL;
+	if (msg)
+		flags &= ~UFS_NOMSG;
+	if (ffs_sbget(devfd, fsp, UFS_STDSB, flags, filltype, readfunc) == 0)
+		return (0);
+	/*
+	 * Next up is to check if fields of the superblock that are
+	 * needed to find backup superblocks are usable.
+	 */
+	if (msg)
+		printf("Attempted recovery for standard superblock: failed\n");
+	flags = UFS_FSRONLY | UFS_NOHASHFAIL | UFS_NOCSUM | UFS_NOMSG;
+	if (ffs_sbget(devfd, &protofs, UFS_STDSB, flags, filltype,
+	    readfunc) == 0) {
+		if (msg)
+			printf("Attempt extraction of recovery data from "
+			    "standard superblock.\n");
+	} else {
+		/*
+		 * Final desperation is to see if alternate superblock
+		 * parameters have been saved in the boot area.
+		 */
+		if (msg)
+			printf("Attempted extraction of recovery data from "
+			    "standard superblock: failed\nAttempt to find "
+			    "boot zone recovery data.\n");
+		/*
+		 * Look to see if recovery information has been saved.
+		 * If so we can generate a prototype superblock based
+		 * on that information.
+		 *
+		 * We need fragments-per-group, number of cylinder groups,
+		 * location of the superblock within the cylinder group, and
+		 * the conversion from filesystem fragments to disk blocks.
+		 *
+		 * When building a UFS2 filesystem, newfs(8) stores these
+		 * details at the end of the boot block area at the start
+		 * of the filesystem partition. If they have been overwritten
+		 * by a boot block, we fail.  But usually they are there
+		 * and we can use them.
+		 *
+		 * We could ask the underlying device for its sector size,
+		 * but some devices lie. So we just try a plausible range.
+		 */
+		error = ENOENT;
+		fsrbuf = NULL;
+		for (secsize = dbtob(1); secsize <= SBLOCKSIZE; secsize *= 2)
+			if ((error = (*readfunc)(devfd, (SBLOCK_UFS2 - secsize),
+			    &fsrbuf, secsize)) == 0)
+				break;
+		if (error != 0)
+			goto trynowarn;
+		cp = fsrbuf; /* type change to keep compiler happy */
+		fsr = (struct fsrecovery *)&cp[secsize - sizeof *fsr];
+		if (fsr->fsr_magic != FS_UFS2_MAGIC ||
+		    (protofs = UFS_MALLOC(SBLOCKSIZE, filltype, M_NOWAIT))
+		    == NULL) {
+			UFS_FREE(fsrbuf, filltype);
+			goto trynowarn;
+		}
+		memset(protofs, 0, sizeof(struct fs));
+		protofs->fs_fpg = fsr->fsr_fpg;
+		protofs->fs_fsbtodb = fsr->fsr_fsbtodb;
+		protofs->fs_sblkno = fsr->fsr_sblkno;
+		protofs->fs_magic = fsr->fsr_magic;
+		protofs->fs_ncg = fsr->fsr_ncg;
+		UFS_FREE(fsrbuf, filltype);
+	}
+	/*
+	 * Scan looking for alternative superblocks.
+	 */
+	flags = nocsum;
+	if (!msg)
+		flags |= UFS_NOMSG;
+	for (cg = 0; cg < protofs->fs_ncg; cg++) {
+		sblk = fsbtodb(protofs, cgsblock(protofs, cg));
+		if (msg)
+			printf("Try cg %ld at sblock loc %jd\n", cg,
+			    (intmax_t)sblk);
+		if (ffs_sbget(devfd, fsp, dbtob(sblk), flags, filltype,
+		    readfunc) == 0) {
+			if (msg)
+				printf("Succeeded with alternate superblock "
+				    "at %jd\n", (intmax_t)sblk);
+			UFS_FREE(protofs, filltype);
+			return (0);
+		}
+	}
+	UFS_FREE(protofs, filltype);
+	/*
+	 * Our alternate superblock strategies failed. Our last ditch effort
+	 * is to see if the standard superblock has only non-critical errors.
+	 */
+trynowarn:
+	flags = UFS_NOWARNFAIL | UFS_NOMSG | nocsum;
+	if (msg) {
+		printf("Finding an alternate superblock failed.\nCheck for "
+		    "only non-critical errors in standard superblock\n");
+		flags &= ~UFS_NOMSG;
+	}
+	if (ffs_sbget(devfd, fsp, UFS_STDSB, flags, filltype, readfunc) != 0) {
+		if (msg)
+			printf("Failed, superblock has critical errors\n");
+		return (ENOENT);
+	}
+	if (msg)
+		printf("Success, using standard superblock with "
+		    "non-critical errors.\n");
+	return (0);
 }
 
 /*
@@ -548,6 +957,7 @@ int
 ffs_sbput(void *devfd, struct fs *fs, off_t loc,
     int (*writefunc)(void *devfd, off_t loc, void *buf, int size))
 {
+	struct fs_summary_info *fs_si;
 	int i, error, blks, size;
 	uint8_t *space;
 
@@ -570,23 +980,27 @@ ffs_sbput(void *devfd, struct fs *fs, off_t loc,
 		}
 	}
 	fs->fs_fmod = 0;
-#ifndef _KERNEL
-	{
-		struct fs_summary_info *fs_si;
-
-		fs->fs_time = time(NULL);
-		/* Clear the pointers for the duration of writing. */
-		fs_si = fs->fs_si;
-		fs->fs_si = NULL;
-		fs->fs_ckhash = ffs_calc_sbhash(fs);
-		error = (*writefunc)(devfd, loc, fs, fs->fs_sbsize);
-		fs->fs_si = fs_si;
-	}
-#else /* _KERNEL */
+	ffs_oldfscompat_write(fs);
+#ifdef _KERNEL
 	fs->fs_time = time_second;
+#else /* User Code */
+	fs->fs_time = time(NULL);
+#endif
+	/* Clear the pointers for the duration of writing. */
+	fs_si = fs->fs_si;
+	fs->fs_si = NULL;
 	fs->fs_ckhash = ffs_calc_sbhash(fs);
 	error = (*writefunc)(devfd, loc, fs, fs->fs_sbsize);
-#endif /* _KERNEL */
+	/*
+	 * A negative error code is returned when a copy of the
+	 * superblock has been made which is discarded when the I/O
+	 * is done. So the fs_si field does not and indeed cannot be
+	 * restored after the write is done. Convert the error code
+	 * back to its usual positive value when returning it.
+	 */
+	if (error < 0)
+		return (-error - 1);
+	fs->fs_si = fs_si;
 	return (error);
 }
 

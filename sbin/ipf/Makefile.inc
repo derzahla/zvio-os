@@ -3,7 +3,6 @@
 
 WARNS?=		2
 NO_WFORMAT=
-NO_WARRAY_BOUNDS=
 
 CFLAGS+=	-I${SRCTOP}/sys
 CFLAGS+=	-I${SRCTOP}/sys/netpfil/ipfilter

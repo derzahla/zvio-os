@@ -4,8 +4,6 @@ SYSDIR?=${SRCTOP}/sys
 .include "${SYSDIR}/conf/kern.opts.mk"
 
 SUBDIR=	async \
-	atm \
-	atmllc \
 	${_bluetooth} \
 	bpf \
 	bridge \
@@ -46,7 +44,6 @@ SUBDIR=	async \
 	socket \
 	source \
 	split \
-	sppp \
 	tag \
 	tcpmss \
 	tee \

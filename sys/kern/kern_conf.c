@@ -722,6 +722,13 @@ prep_devname(struct cdev *dev, const char *fmt, va_list ap)
 		;
 
 	for (to = dev->si_name; *from != '\0'; from++, to++) {
+		/*
+		 * Spaces and double quotation marks cause
+		 * problems for the devctl(4) protocol.
+		 * Reject names containing those characters.
+		 */
+		if (isspace(*from) || *from == '"')
+			return (EINVAL);
 		/* Treat multiple sequential slashes as single. */
 		while (from[0] == '/' && from[1] == '/')
 			from++;
@@ -1514,14 +1521,6 @@ destroy_dev_drain(struct cdevsw *csw)
 		msleep(&csw->d_devs, &devmtx, PRIBIO, "devscd", hz/10);
 	}
 	dev_unlock();
-}
-
-void
-drain_dev_clone_events(void)
-{
-
-	sx_xlock(&clone_drain_lock);
-	sx_xunlock(&clone_drain_lock);
 }
 
 #include "opt_ddb.h"

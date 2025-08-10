@@ -188,7 +188,8 @@ main(int argc, char **argv)
 	kernel_lockd_client = FALSE;
 	if (modfind("nfslockd") < 0) {
 		if (kldload("nfslockd") < 0) {
-			fprintf(stderr, "Can't find or load kernel support for rpc.lockd - using non-kernel implementation\n");
+			fprintf(stderr, "Unable to load nfslockd(4), "
+			    "using userland implementation\n");
 		} else {
 			kernel_lockd = TRUE;
 		}
@@ -844,7 +845,7 @@ sigalarm_handler(void)
 }
 
 void
-usage()
+usage(void)
 {
 	errx(1, "usage: rpc.lockd [-d <debuglevel>]"
 	    " [-F] [-g <grace period>] [-h <bindip>] [-p <port>]");
@@ -903,7 +904,8 @@ init_nsm(void)
 /*
  * Out of memory, fatal
  */
-void out_of_mem()
+void
+out_of_mem(void)
 {
 	syslog(LOG_ERR, "out of memory");
 	exit(2);

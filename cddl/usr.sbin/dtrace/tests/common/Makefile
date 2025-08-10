@@ -31,6 +31,7 @@ TESTS_SUBDIRS+= aggs \
 		ip \
 		java_api \
 		json \
+		kinst \
 		lexer \
 		llquantize \
 		mdb \
@@ -38,6 +39,7 @@ TESTS_SUBDIRS+= aggs \
 		misc \
 		multiaggs \
 		offsetof \
+		oformat \
 		operators \
 		pid \
 		plockstat \

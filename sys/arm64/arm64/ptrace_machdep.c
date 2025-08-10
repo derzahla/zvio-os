@@ -46,6 +46,7 @@
 #include <sys/ucontext.h>
 
 #include <machine/armreg.h>
+#include <machine/pcb.h>
 
 /* Only used to get/set 32bits VFP regs */
 int
@@ -186,3 +187,4 @@ ptrace_clear_single_step(struct thread *td)
 	td->td_dbgflags &= ~TDB_STEP;
 	return (0);
 }
+

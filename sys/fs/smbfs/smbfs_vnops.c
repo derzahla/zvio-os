@@ -485,8 +485,7 @@ smbfs_write(struct vop_write_args *ap)
  * smbfs_create call
  * Create a regular file. On entry the directory to contain the file being
  * created is locked.  We must release before we return. We must also free
- * the pathname buffer pointed at by cnp->cn_pnbuf, always on error, or
- * only if the SAVESTART bit in cn_flags is clear on success.
+ * the pathname buffer pointed at by cnp->cn_pnbuf, always on error.
  */
 static int
 smbfs_create(struct vop_create_args *ap)
@@ -511,7 +510,7 @@ smbfs_create(struct vop_create_args *ap)
 	if ((error = VOP_GETATTR(dvp, &vattr, cnp->cn_cred)))
 		return error;
 	scred = smbfs_malloc_scred();
-	smb_makescred(scred, cnp->cn_thread, cnp->cn_cred);
+	smb_makescred(scred, curthread, cnp->cn_cred);
 
 	error = smbfs_smb_create(dnp, name, nmlen, scred);
 	if (error)
@@ -543,7 +542,7 @@ smbfs_remove(struct vop_remove_args *ap)
 	if (vp->v_type == VDIR || (np->n_flag & NOPEN) != 0 || vrefcnt(vp) != 1)
 		return EPERM;
 	scred = smbfs_malloc_scred();
-	smb_makescred(scred, cnp->cn_thread, cnp->cn_cred);
+	smb_makescred(scred, curthread, cnp->cn_cred);
 	error = smbfs_smb_delete(np, scred);
 	if (error == 0)
 		np->n_flag |= NGONE;
@@ -565,7 +564,9 @@ smbfs_rename(struct vop_rename_args *ap)
 	struct componentname *tcnp = ap->a_tcnp;
 /*	struct componentname *fcnp = ap->a_fcnp;*/
 	struct smb_cred *scred;
+#ifdef notnow
 	u_int16_t flags = 6;
+#endif
 	int error=0;
 
 	scred = NULL;
@@ -580,16 +581,22 @@ smbfs_rename(struct vop_rename_args *ap)
 		error = EBUSY;
 		goto out;
 	}
+#ifdef notnow
 	flags = 0x10;			/* verify all writes */
+#endif
 	if (fvp->v_type == VDIR) {
+#ifdef notnow
 		flags |= 2;
+#endif
 	} else if (fvp->v_type == VREG) {
+#ifdef notnow
 		flags |= 1;
+#endif
 	} else {
 		return EINVAL;
 	}
 	scred = smbfs_malloc_scred();
-	smb_makescred(scred, tcnp->cn_thread, tcnp->cn_cred);
+	smb_makescred(scred, curthread, tcnp->cn_cred);
 	/*
 	 * It seems that Samba doesn't implement SMB_COM_MOVE call...
 	 */
@@ -686,7 +693,7 @@ smbfs_mkdir(struct vop_mkdir_args *ap)
 	if ((name[0] == '.') && ((len == 1) || ((len == 2) && (name[1] == '.'))))
 		return EEXIST;
 	scred = smbfs_malloc_scred();
-	smb_makescred(scred, cnp->cn_thread, cnp->cn_cred);
+	smb_makescred(scred, curthread, cnp->cn_cred);
 	error = smbfs_smb_mkdir(dnp, name, len, scred);
 	if (error)
 		goto out;
@@ -721,7 +728,7 @@ smbfs_rmdir(struct vop_rmdir_args *ap)
 		return EINVAL;
 
 	scred = smbfs_malloc_scred();
-	smb_makescred(scred, cnp->cn_thread, cnp->cn_cred);
+	smb_makescred(scred, curthread, cnp->cn_cred);
 	error = smbfs_smb_rmdir(np, scred);
 	if (error == 0)
 		np->n_flag |= NGONE;
@@ -1034,7 +1041,7 @@ int
 smbfs_lookup(struct vop_lookup_args *ap)
 {
 	struct componentname *cnp = ap->a_cnp;
-	struct thread *td = cnp->cn_thread;
+	struct thread *td = curthread;
 	struct vnode *dvp = ap->a_dvp;
 	struct vnode **vpp = ap->a_vpp;
 	struct vnode *vp;
@@ -1097,8 +1104,6 @@ smbfs_lookup(struct vop_lookup_args *ap)
 		   killit = 1;
 		else if (error == 0
 	     /*    && vattr.va_ctime.tv_sec == VTOSMB(vp)->n_ctime*/) {
-		     if (nameiop != LOOKUP && islastcn)
-			     cnp->cn_flags |= SAVENAME;
 		     SMBVDEBUG("use cached vnode\n");
 		     return (0);
 		}
@@ -1152,7 +1157,6 @@ smbfs_lookup(struct vop_lookup_args *ap)
 			error = VOP_ACCESS(dvp, VWRITE, cnp->cn_cred, td);
 			if (error)
 				goto out;
-			cnp->cn_flags |= SAVENAME;
 			error = EJUSTRETURN;
 			goto out;
 		}
@@ -1177,7 +1181,6 @@ smbfs_lookup(struct vop_lookup_args *ap)
 		if (error)
 			goto out;
 		*vpp = vp;
-		cnp->cn_flags |= SAVENAME;
 		goto out;
 	}
 	if (nameiop == RENAME && islastcn) {
@@ -1192,7 +1195,6 @@ smbfs_lookup(struct vop_lookup_args *ap)
 		if (error)
 			goto out;
 		*vpp = vp;
-		cnp->cn_flags |= SAVENAME;
 		goto out;
 	}
 	if (flags & ISDOTDOT) {

@@ -223,6 +223,7 @@ cardbus_attach_card(device_t cbdev)
 			DEVPRINTF((cbdev, "Warning: Bogus CIS ignored\n"));
 		pci_cfg_save(dinfo->pci.cfg.dev, &dinfo->pci, 0);
 		pci_cfg_restore(dinfo->pci.cfg.dev, &dinfo->pci);
+		pci_clear_pme(child);
 		cardbus_device_setup_regs(&dinfo->pci.cfg);
 		pci_add_resources(cbdev, child, 1, dinfo->mprefetchable);
 		pci_print_verbose(&dinfo->pci);
@@ -315,10 +316,8 @@ static int
 cardbus_read_ivar(device_t cbdev, device_t child, int which, uintptr_t *result)
 {
 	struct cardbus_devinfo *dinfo;
-	pcicfgregs *cfg;
 
 	dinfo = device_get_ivars(child);
-	cfg = &dinfo->pci.cfg;
 
 	switch (which) {
 	case PCI_IVAR_ETHADDR:
@@ -365,7 +364,5 @@ static device_method_t cardbus_methods[] = {
 DEFINE_CLASS_1(cardbus, cardbus_driver, cardbus_methods,
     sizeof(struct cardbus_softc), pci_driver);
 
-static devclass_t cardbus_devclass;
-
-DRIVER_MODULE(cardbus, cbb, cardbus_driver, cardbus_devclass, 0, 0);
+DRIVER_MODULE(cardbus, cbb, cardbus_driver, 0, 0);
 MODULE_VERSION(cardbus, 1);

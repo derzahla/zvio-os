@@ -7,7 +7,6 @@ SUBDIR= \
 	btpand \
 	hccontrol \
 	hcsecd \
-	hcseriald \
 	l2control \
 	l2ping \
 	rfcomm_pppd \
@@ -20,6 +19,7 @@ SUBDIR+=	bcmfw
 SUBDIR+=	bthidcontrol
 SUBDIR+=	bthidd
 SUBDIR+=	iwmbtfw
+SUBDIR+=	rtlbtfw
 .endif
 
 .include <bsd.subdir.mk>

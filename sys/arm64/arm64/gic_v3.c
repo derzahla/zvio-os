@@ -67,6 +67,7 @@
 #include <dev/acpica/acpivar.h>
 #endif
 
+#include "gic_if.h"
 #include "pic_if.h"
 #include "msi_if.h"
 
@@ -77,6 +78,8 @@
 static bus_print_child_t gic_v3_print_child;
 static bus_get_domain_t gic_v3_get_domain;
 static bus_read_ivar_t gic_v3_read_ivar;
+static bus_write_ivar_t gic_v3_write_ivar;
+static bus_alloc_resource_t gic_v3_alloc_resource;
 
 static pic_disable_intr_t gic_v3_disable_intr;
 static pic_enable_intr_t gic_v3_enable_intr;
@@ -92,6 +95,12 @@ static pic_init_secondary_t gic_v3_init_secondary;
 static pic_ipi_send_t gic_v3_ipi_send;
 static pic_ipi_setup_t gic_v3_ipi_setup;
 #endif
+
+static gic_reserve_msi_range_t gic_v3_reserve_msi_range;
+static gic_alloc_msi_t gic_v3_gic_alloc_msi;
+static gic_release_msi_t gic_v3_gic_release_msi;
+static gic_alloc_msix_t gic_v3_gic_alloc_msix;
+static gic_release_msix_t gic_v3_gic_release_msix;
 
 static msi_alloc_msi_t gic_v3_alloc_msi;
 static msi_release_msi_t gic_v3_release_msi;
@@ -113,6 +122,9 @@ static device_method_t gic_v3_methods[] = {
 	DEVMETHOD(bus_print_child,	gic_v3_print_child),
 	DEVMETHOD(bus_get_domain,	gic_v3_get_domain),
 	DEVMETHOD(bus_read_ivar,	gic_v3_read_ivar),
+	DEVMETHOD(bus_write_ivar,	gic_v3_write_ivar),
+	DEVMETHOD(bus_alloc_resource,	gic_v3_alloc_resource),
+	DEVMETHOD(bus_activate_resource, bus_generic_activate_resource),
 
 	/* Interrupt controller interface */
 	DEVMETHOD(pic_disable_intr,	gic_v3_disable_intr),
@@ -136,6 +148,13 @@ static device_method_t gic_v3_methods[] = {
 	DEVMETHOD(msi_alloc_msix,       gic_v3_alloc_msix),
 	DEVMETHOD(msi_release_msix,     gic_v3_release_msix),
 	DEVMETHOD(msi_map_msi,          gic_v3_map_msi),
+
+	/* GIC */
+	DEVMETHOD(gic_reserve_msi_range, gic_v3_reserve_msi_range),
+	DEVMETHOD(gic_alloc_msi,	gic_v3_gic_alloc_msi),
+	DEVMETHOD(gic_release_msi,	gic_v3_gic_release_msi),
+	DEVMETHOD(gic_alloc_msix,	gic_v3_gic_alloc_msix),
+	DEVMETHOD(gic_release_msix,	gic_v3_gic_release_msix),
 
 	/* End */
 	DEVMETHOD_END
@@ -205,7 +224,8 @@ gic_r_read_4(device_t dev, bus_size_t offset)
 	struct resource *rdist;
 
 	sc = device_get_softc(dev);
-	rdist = &sc->gic_redists.pcpu[PCPU_GET(cpuid)]->res;
+	rdist = sc->gic_redists.pcpu[PCPU_GET(cpuid)].res;
+	offset += sc->gic_redists.pcpu[PCPU_GET(cpuid)].offset;
 	return (bus_read_4(rdist, offset));
 }
 
@@ -216,7 +236,8 @@ gic_r_read_8(device_t dev, bus_size_t offset)
 	struct resource *rdist;
 
 	sc = device_get_softc(dev);
-	rdist = &sc->gic_redists.pcpu[PCPU_GET(cpuid)]->res;
+	rdist = sc->gic_redists.pcpu[PCPU_GET(cpuid)].res;
+	offset += sc->gic_redists.pcpu[PCPU_GET(cpuid)].offset;
 	return (bus_read_8(rdist, offset));
 }
 
@@ -227,7 +248,8 @@ gic_r_write_4(device_t dev, bus_size_t offset, uint32_t val)
 	struct resource *rdist;
 
 	sc = device_get_softc(dev);
-	rdist = &sc->gic_redists.pcpu[PCPU_GET(cpuid)]->res;
+	rdist = sc->gic_redists.pcpu[PCPU_GET(cpuid)].res;
+	offset += sc->gic_redists.pcpu[PCPU_GET(cpuid)].offset;
 	bus_write_4(rdist, offset, val);
 }
 
@@ -238,8 +260,36 @@ gic_r_write_8(device_t dev, bus_size_t offset, uint64_t val)
 	struct resource *rdist;
 
 	sc = device_get_softc(dev);
-	rdist = &sc->gic_redists.pcpu[PCPU_GET(cpuid)]->res;
+	rdist = sc->gic_redists.pcpu[PCPU_GET(cpuid)].res;
+	offset += sc->gic_redists.pcpu[PCPU_GET(cpuid)].offset;
 	bus_write_8(rdist, offset, val);
+}
+
+static void
+gic_v3_reserve_msi_range(device_t dev, u_int start, u_int count)
+{
+	struct gic_v3_softc *sc;
+	int i;
+
+	sc = device_get_softc(dev);
+
+	KASSERT((start + count) < sc->gic_nirqs,
+	    ("%s: Trying to allocate too many MSI IRQs: %d + %d > %d", __func__,
+	    start, count, sc->gic_nirqs));
+	for (i = 0; i < count; i++) {
+		KASSERT(sc->gic_irqs[start + i].gi_isrc.isrc_handlers == 0,
+		    ("%s: MSI interrupt %d already has a handler", __func__,
+		    count + i));
+		KASSERT(sc->gic_irqs[start + i].gi_pol == INTR_POLARITY_CONFORM,
+		    ("%s: MSI interrupt %d already has a polarity", __func__,
+		    count + i));
+		KASSERT(sc->gic_irqs[start + i].gi_trig == INTR_TRIGGER_CONFORM,
+		    ("%s: MSI interrupt %d already has a trigger", __func__,
+		    count + i));
+		sc->gic_irqs[start + i].gi_pol = INTR_POLARITY_HIGH;
+		sc->gic_irqs[start + i].gi_trig = INTR_TRIGGER_EDGE;
+		sc->gic_irqs[start + i].gi_flags |= GI_FLAG_MSI;
+	}
 }
 
 /*
@@ -332,15 +382,17 @@ gic_v3_attach(device_t dev)
 		}
 	}
 
+	mtx_init(&sc->gic_mbi_mtx, "GICv3 mbi lock", NULL, MTX_DEF);
 	if (sc->gic_mbi_start > 0) {
-		/* Reserve these interrupts for MSI/MSI-X use */
-		for (irq = sc->gic_mbi_start; irq <= sc->gic_mbi_end; irq++) {
-			sc->gic_irqs[irq].gi_pol = INTR_POLARITY_HIGH;
-			sc->gic_irqs[irq].gi_trig = INTR_TRIGGER_EDGE;
-			sc->gic_irqs[irq].gi_flags |= GI_FLAG_MSI;
+		if (!sc->gic_mbi_end) {
+			/*
+			 * This is to address SPI based msi ranges, where
+			 * SPI range is not specified in ACPI
+			 */
+			sc->gic_mbi_end = sc->gic_nirqs - 1;
 		}
-
-		mtx_init(&sc->gic_mbi_mtx, "GICv3 mbi lock", NULL, MTX_DEF);
+		gic_v3_reserve_msi_range(dev, sc->gic_mbi_start,
+		    sc->gic_mbi_end - sc->gic_mbi_start);
 
 		if (bootverbose) {
 			device_printf(dev, "using spi %u to %u\n", sc->gic_mbi_start,
@@ -377,7 +429,6 @@ int
 gic_v3_detach(device_t dev)
 {
 	struct gic_v3_softc *sc;
-	size_t i;
 	int rid;
 
 	sc = device_get_softc(dev);
@@ -392,9 +443,9 @@ gic_v3_detach(device_t dev)
 	for (rid = 0; rid < (sc->gic_redists.nregions + 1); rid++)
 		bus_release_resource(dev, SYS_RES_MEMORY, rid, sc->gic_res[rid]);
 
-	for (i = 0; i <= mp_maxid; i++)
-		free(sc->gic_redists.pcpu[i], M_GIC_V3);
+	free(sc->gic_redists.pcpu, M_GIC_V3);
 
+	free(sc->ranges, M_GIC_V3);
 	free(sc->gic_res, M_GIC_V3);
 	free(sc->gic_redists.regions, M_GIC_V3);
 
@@ -433,6 +484,7 @@ static int
 gic_v3_read_ivar(device_t dev, device_t child, int which, uintptr_t *result)
 {
 	struct gic_v3_softc *sc;
+	struct gic_v3_devinfo *di;
 
 	sc = device_get_softc(dev);
 
@@ -441,7 +493,11 @@ gic_v3_read_ivar(device_t dev, device_t child, int which, uintptr_t *result)
 		*result = (intr_nirq - sc->gic_nirqs) / sc->gic_nchildren;
 		return (0);
 	case GICV3_IVAR_REDIST:
-		*result = (uintptr_t)sc->gic_redists.pcpu[PCPU_GET(cpuid)];
+		*result = (uintptr_t)&sc->gic_redists.pcpu[PCPU_GET(cpuid)];
+		return (0);
+	case GICV3_IVAR_SUPPORT_LPIS:
+		*result =
+		    (gic_d_read(sc, 4, GICD_TYPER) & GICD_TYPER_LPIS) != 0;
 		return (0);
 	case GIC_IVAR_HW_REV:
 		KASSERT(
@@ -458,9 +514,82 @@ gic_v3_read_ivar(device_t dev, device_t child, int which, uintptr_t *result)
 		    ("gic_v3_read_ivar: Invalid bus type %u", sc->gic_bus));
 		*result = sc->gic_bus;
 		return (0);
+	case GIC_IVAR_VGIC:
+		di = device_get_ivars(child);
+		if (di == NULL)
+			return (EINVAL);
+		*result = di->is_vgic;
+		return (0);
 	}
 
 	return (ENOENT);
+}
+
+static int
+gic_v3_write_ivar(device_t dev, device_t child, int which, uintptr_t value)
+{
+	switch(which) {
+	case GICV3_IVAR_NIRQS:
+	case GICV3_IVAR_REDIST:
+	case GIC_IVAR_HW_REV:
+	case GIC_IVAR_BUS:
+		return (EINVAL);
+	}
+
+	return (ENOENT);
+}
+
+static struct resource *
+gic_v3_alloc_resource(device_t bus, device_t child, int type, int *rid,
+    rman_res_t start, rman_res_t end, rman_res_t count, u_int flags)
+{
+	struct gic_v3_softc *sc;
+	struct resource_list_entry *rle;
+	struct resource_list *rl;
+	int j;
+
+	/* We only allocate memory */
+	if (type != SYS_RES_MEMORY)
+		return (NULL);
+
+	sc = device_get_softc(bus);
+
+	if (RMAN_IS_DEFAULT_RANGE(start, end)) {
+		rl = BUS_GET_RESOURCE_LIST(bus, child);
+		if (rl == NULL)
+			return (NULL);
+
+		/* Find defaults for this rid */
+		rle = resource_list_find(rl, type, *rid);
+		if (rle == NULL)
+			return (NULL);
+
+		start = rle->start;
+		end = rle->end;
+		count = rle->count;
+	}
+
+	/* Remap through ranges property */
+	for (j = 0; j < sc->nranges; j++) {
+		if (start >= sc->ranges[j].bus && end <
+		    sc->ranges[j].bus + sc->ranges[j].size) {
+			start -= sc->ranges[j].bus;
+			start += sc->ranges[j].host;
+			end -= sc->ranges[j].bus;
+			end += sc->ranges[j].host;
+			break;
+		}
+	}
+	if (j == sc->nranges && sc->nranges != 0) {
+		if (bootverbose)
+			device_printf(bus, "Could not map resource "
+			    "%#jx-%#jx\n", (uintmax_t)start, (uintmax_t)end);
+
+		return (NULL);
+	}
+
+	return (bus_generic_alloc_resource(bus, child, type, rid, start, end,
+	    count, flags));
 }
 
 int
@@ -506,7 +635,7 @@ arm_gic_v3_intr(void *arg)
 			/* Call EOI for all IPI before dispatch. */
 			gic_icc_write(EOIR1, (uint64_t)active_irq);
 #ifdef SMP
-			intr_ipi_dispatch(sgi_to_ipi[gi->gi_irq], tf);
+			intr_ipi_dispatch(sgi_to_ipi[gi->gi_irq]);
 #else
 			device_printf(sc->dev, "SGI %ju on UP system detected\n",
 			    (uintmax_t)(active_irq - GIC_FIRST_SGI));
@@ -1090,6 +1219,7 @@ static void
 gic_v3_wait_for_rwp(struct gic_v3_softc *sc, enum gic_v3_xdist xdist)
 {
 	struct resource *res;
+	bus_size_t offset;
 	u_int cpuid;
 	size_t us_left = 1000000;
 
@@ -1098,16 +1228,18 @@ gic_v3_wait_for_rwp(struct gic_v3_softc *sc, enum gic_v3_xdist xdist)
 	switch (xdist) {
 	case DIST:
 		res = sc->gic_dist;
+		offset = 0;
 		break;
 	case REDIST:
-		res = &sc->gic_redists.pcpu[cpuid]->res;
+		res = sc->gic_redists.pcpu[cpuid].res;
+		offset = sc->gic_redists.pcpu[PCPU_GET(cpuid)].offset;
 		break;
 	default:
 		KASSERT(0, ("%s: Attempt to wait for unknown RWP", __func__));
 		return;
 	}
 
-	while ((bus_read_4(res, GICD_CTLR) & GICD_CTLR_RWP) != 0) {
+	while ((bus_read_4(res, offset + GICD_CTLR) & GICD_CTLR_RWP) != 0) {
 		DELAY(1);
 		if (us_left-- == 0)
 			panic("GICD Register write pending for too long");
@@ -1236,24 +1368,16 @@ gic_v3_dist_init(struct gic_v3_softc *sc)
 static int
 gic_v3_redist_alloc(struct gic_v3_softc *sc)
 {
-	u_int cpuid;
-
-	/* Allocate struct resource for all CPU's Re-Distributor registers */
-	for (cpuid = 0; cpuid <= mp_maxid; cpuid++)
-		if (CPU_ISSET(cpuid, &all_cpus) != 0)
-			sc->gic_redists.pcpu[cpuid] =
-				malloc(sizeof(*sc->gic_redists.pcpu[0]),
-				    M_GIC_V3, M_WAITOK);
-		else
-			sc->gic_redists.pcpu[cpuid] = NULL;
+	sc->gic_redists.pcpu = mallocarray(mp_maxid + 1,
+	    sizeof(sc->gic_redists.pcpu[0]), M_GIC_V3, M_WAITOK);
 	return (0);
 }
 
 static int
 gic_v3_redist_find(struct gic_v3_softc *sc)
 {
-	struct resource r_res;
-	bus_space_handle_t r_bsh;
+	struct resource *r_res;
+	bus_size_t offset;
 	uint64_t aff;
 	uint64_t typer;
 	uint32_t pidr2;
@@ -1274,10 +1398,9 @@ gic_v3_redist_find(struct gic_v3_softc *sc)
 	/* Iterate through Re-Distributor regions */
 	for (i = 0; i < sc->gic_redists.nregions; i++) {
 		/* Take a copy of the region's resource */
-		r_res = *sc->gic_redists.regions[i];
-		r_bsh = rman_get_bushandle(&r_res);
+		r_res = sc->gic_redists.regions[i];
 
-		pidr2 = bus_read_4(&r_res, GICR_PIDR2);
+		pidr2 = bus_read_4(r_res, GICR_PIDR2);
 		switch (GICR_PIDR2_ARCH(pidr2)) {
 		case GICR_PIDR2_ARCH_GICv3: /* fall through */
 		case GICR_PIDR2_ARCH_GICv4:
@@ -1288,14 +1411,16 @@ gic_v3_redist_find(struct gic_v3_softc *sc)
 			return (ENODEV);
 		}
 
+		offset = 0;
 		do {
-			typer = bus_read_8(&r_res, GICR_TYPER);
+			typer = bus_read_8(r_res, offset + GICR_TYPER);
 			if ((typer >> GICR_TYPER_AFF_SHIFT) == aff) {
-				KASSERT(sc->gic_redists.pcpu[cpuid] != NULL,
+				KASSERT(cpuid <= mp_maxid,
 				    ("Invalid pointer to per-CPU redistributor"));
 				/* Copy res contents to its final destination */
-				sc->gic_redists.pcpu[cpuid]->res = r_res;
-				sc->gic_redists.pcpu[cpuid]->lpi_enabled = false;
+				sc->gic_redists.pcpu[cpuid].res = r_res;
+				sc->gic_redists.pcpu[cpuid].offset = offset;
+				sc->gic_redists.pcpu[cpuid].lpi_enabled = false;
 				if (bootverbose) {
 					device_printf(sc->dev,
 					    "CPU%u Re-Distributor has been found\n",
@@ -1304,14 +1429,13 @@ gic_v3_redist_find(struct gic_v3_softc *sc)
 				return (0);
 			}
 
-			r_bsh += (GICR_RD_BASE_SIZE + GICR_SGI_BASE_SIZE);
+			offset += (GICR_RD_BASE_SIZE + GICR_SGI_BASE_SIZE);
 			if ((typer & GICR_TYPER_VLPIS) != 0) {
-				r_bsh +=
+				offset +=
 				    (GICR_VLPI_BASE_SIZE + GICR_RESERVED_SIZE);
 			}
-
-			rman_set_bushandle(&r_res, r_bsh);
-		} while ((typer & GICR_TYPER_LAST) == 0);
+		} while (offset < rman_get_size(r_res) &&
+		    (typer & GICR_TYPER_LAST) == 0);
 	}
 
 	device_printf(sc->dev, "No Re-Distributor found for CPU%u\n", cpuid);
@@ -1389,8 +1513,8 @@ gic_v3_redist_init(struct gic_v3_softc *sc)
  */
 
 static int
-gic_v3_alloc_msi(device_t dev, device_t child, int count, int maxcount,
-    device_t *pic, struct intr_irqsrc **srcs)
+gic_v3_gic_alloc_msi(device_t dev, u_int mbi_start, u_int mbi_count,
+    int count, int maxcount, struct intr_irqsrc **isrc)
 {
 	struct gic_v3_softc *sc;
 	int i, irq, end_irq;
@@ -1404,7 +1528,7 @@ gic_v3_alloc_msi(device_t dev, device_t child, int count, int maxcount,
 	mtx_lock(&sc->gic_mbi_mtx);
 
 	found = false;
-	for (irq = sc->gic_mbi_start; irq < sc->gic_mbi_end; irq++) {
+	for (irq = mbi_start; irq < mbi_start + mbi_count; irq++) {
 		/* Start on an aligned interrupt */
 		if ((irq & (maxcount - 1)) != 0)
 			continue;
@@ -1415,7 +1539,7 @@ gic_v3_alloc_msi(device_t dev, device_t child, int count, int maxcount,
 		/* Check this range is valid */
 		for (end_irq = irq; end_irq != irq + count; end_irq++) {
 			/* No free interrupts */
-			if (end_irq == sc->gic_mbi_end) {
+			if (end_irq == mbi_start + mbi_count) {
 				found = false;
 				break;
 			}
@@ -1435,7 +1559,7 @@ gic_v3_alloc_msi(device_t dev, device_t child, int count, int maxcount,
 	}
 
 	/* Not enough interrupts were found */
-	if (!found || irq == sc->gic_mbi_end) {
+	if (!found || irq == mbi_start + mbi_count) {
 		mtx_unlock(&sc->gic_mbi_mtx);
 		return (ENXIO);
 	}
@@ -1447,15 +1571,13 @@ gic_v3_alloc_msi(device_t dev, device_t child, int count, int maxcount,
 	mtx_unlock(&sc->gic_mbi_mtx);
 
 	for (i = 0; i < count; i++)
-		srcs[i] = (struct intr_irqsrc *)&sc->gic_irqs[irq + i];
-	*pic = dev;
+		isrc[i] = (struct intr_irqsrc *)&sc->gic_irqs[irq + i];
 
 	return (0);
 }
 
 static int
-gic_v3_release_msi(device_t dev, device_t child, int count,
-    struct intr_irqsrc **isrc)
+gic_v3_gic_release_msi(device_t dev, int count, struct intr_irqsrc **isrc)
 {
 	struct gic_v3_softc *sc;
 	struct gic_v3_irqsrc *gi;
@@ -1479,7 +1601,7 @@ gic_v3_release_msi(device_t dev, device_t child, int count,
 }
 
 static int
-gic_v3_alloc_msix(device_t dev, device_t child, device_t *pic,
+gic_v3_gic_alloc_msix(device_t dev, u_int mbi_start, u_int mbi_count,
     struct intr_irqsrc **isrcp)
 {
 	struct gic_v3_softc *sc;
@@ -1489,14 +1611,14 @@ gic_v3_alloc_msix(device_t dev, device_t child, device_t *pic,
 
 	mtx_lock(&sc->gic_mbi_mtx);
 	/* Find an unused interrupt */
-	for (irq = sc->gic_mbi_start; irq < sc->gic_mbi_end; irq++) {
+	for (irq = mbi_start; irq < mbi_start + mbi_count; irq++) {
 		KASSERT((sc->gic_irqs[irq].gi_flags & GI_FLAG_MSI) != 0,
 		    ("%s: Non-MSI interrupt found", __func__));
 		if ((sc->gic_irqs[irq].gi_flags & GI_FLAG_MSI_USED) == 0)
 			break;
 	}
 	/* No free interrupt was found */
-	if (irq == sc->gic_mbi_end) {
+	if (irq == mbi_start + mbi_count) {
 		mtx_unlock(&sc->gic_mbi_mtx);
 		return (ENXIO);
 	}
@@ -1506,13 +1628,12 @@ gic_v3_alloc_msix(device_t dev, device_t child, device_t *pic,
 	mtx_unlock(&sc->gic_mbi_mtx);
 
 	*isrcp = (struct intr_irqsrc *)&sc->gic_irqs[irq];
-	*pic = dev;
 
 	return (0);
 }
 
 static int
-gic_v3_release_msix(device_t dev, device_t child, struct intr_irqsrc *isrc)
+gic_v3_gic_release_msix(device_t dev, struct intr_irqsrc *isrc)
 {
 	struct gic_v3_softc *sc;
 	struct gic_v3_irqsrc *gi;
@@ -1528,6 +1649,54 @@ gic_v3_release_msix(device_t dev, device_t child, struct intr_irqsrc *isrc)
 	mtx_unlock(&sc->gic_mbi_mtx);
 
 	return (0);
+}
+
+static int
+gic_v3_alloc_msi(device_t dev, device_t child, int count, int maxcount,
+    device_t *pic, struct intr_irqsrc **isrc)
+{
+	struct gic_v3_softc *sc;
+	int error;
+
+	sc = device_get_softc(dev);
+	error = gic_v3_gic_alloc_msi(dev, sc->gic_mbi_start,
+	    sc->gic_mbi_end - sc->gic_mbi_start, count, maxcount, isrc);
+	if (error != 0)
+		return (error);
+
+	*pic = dev;
+	return (0);
+}
+
+static int
+gic_v3_release_msi(device_t dev, device_t child, int count,
+    struct intr_irqsrc **isrc)
+{
+	return (gic_v3_gic_release_msi(dev, count, isrc));
+}
+
+static int
+gic_v3_alloc_msix(device_t dev, device_t child, device_t *pic,
+    struct intr_irqsrc **isrc)
+{
+	struct gic_v3_softc *sc;
+	int error;
+
+	sc = device_get_softc(dev);
+	error = gic_v3_gic_alloc_msix(dev, sc->gic_mbi_start,
+	    sc->gic_mbi_end - sc->gic_mbi_start, isrc);
+	if (error != 0)
+		return (error);
+
+	*pic = dev;
+
+	return (0);
+}
+
+static int
+gic_v3_release_msix(device_t dev, device_t child, struct intr_irqsrc *isrc)
+{
+	return (gic_v3_gic_release_msix(dev, isrc));
 }
 
 static int

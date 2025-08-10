@@ -1097,14 +1097,10 @@ ng_btsocket_sco_rtclean(void *context, int pending)
  * Initialize everything
  */
 
-void
-ng_btsocket_sco_init(void)
+static void
+ng_btsocket_sco_init(void *arg __unused)
 {
 	int	error = 0;
-
-	/* Skip initialization of globals for non-default instances. */
-	if (!IS_DEFAULT_VNET(curvnet))
-		return;
 
 	ng_btsocket_sco_node = NULL;
 	ng_btsocket_sco_debug_level = NG_BTSOCKET_WARN_LEVEL;
@@ -1159,6 +1155,8 @@ ng_btsocket_sco_init(void)
 	TASK_INIT(&ng_btsocket_sco_rt_task, 0,
 		ng_btsocket_sco_rtclean, NULL);
 } /* ng_btsocket_sco_init */
+SYSINIT(ng_btsocket_sco_init, SI_SUB_PROTO_DOMAIN, SI_ORDER_THIRD,
+    ng_btsocket_sco_init, NULL);
 
 /*
  * Abort connection on socket
@@ -1446,7 +1444,7 @@ ng_btsocket_sco_connect(struct socket *so, struct sockaddr *nam,
  */
 
 int
-ng_btsocket_sco_control(struct socket *so, u_long cmd, caddr_t data,
+ng_btsocket_sco_control(struct socket *so, u_long cmd, void *data,
 		struct ifnet *ifp, struct thread *td)
 {
 	return (EINVAL);

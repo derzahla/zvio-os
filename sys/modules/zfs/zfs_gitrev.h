@@ -1,1 +1,1 @@
-#define	ZFS_META_GITREV "zfs-2.1.14-0-gd99134be8"
+#define	ZFS_META_GITREV "zfs-2.2.7-0-ge269af1b3"

@@ -154,7 +154,6 @@
 # (end of documentation, now get to the real code)
 
 dlv=`/sbin/sysctl -n vfs.nfs.diskless_valid 2> /dev/null`
-DEFAULT_TMPFS_SIZE=$(($(/sbin/sysctl -n hw.physmem) / 1536))
 
 # DEBUGGING
 # log something on stdout if verbose.
@@ -209,9 +208,9 @@ handle_remount() { # $1 = mount point
 # $1 is size in 512-byte sectors, $2 is the mount point.
 mount_md() {
     if [ ${o_verbose} -gt 0 ] ; then
-        /sbin/mdmfs -XL -s $1 auto $2
+        /sbin/mdmfs -XL -S -s $1 auto $2
     else
-        /sbin/mdmfs -s $1 auto $2
+        /sbin/mdmfs -S -s $1 auto $2
     fi
 }
 
@@ -220,7 +219,7 @@ mount_md() {
 create_md() {
 	[ "x`eval echo \\$md_created_$1`" = "x" ] || return # only once
 	if [ "x`eval echo \\$md_size_$1`" = "x" ]; then
-	    md_size=${DEFAULT_TMPFS_SIZE}
+	    md_size=10240
 	else
 	    md_size=`eval echo \\$md_size_$1`
 	fi
@@ -363,6 +362,8 @@ done
 # so if the cpio archive is present, it prevents the files from dir/
 # from being copied.
 
+PATH=${PATH}:/rescue
+
 for i in ${templates} ; do
     for j in /conf/$i/* ; do
 	subdir=${j##*/}
@@ -377,7 +378,7 @@ for i in ${templates} ; do
 	if [ -f $j ]; then
 	    create_md $subdir
 	    echo "Loading /$subdir from cpio archive $j"
-	    (cd / ; /rescue/tar -xpf $j)
+	    (cd / ; tar -xpf $j)
 	fi
     done
     for j in /conf/$i/*/extract ; do

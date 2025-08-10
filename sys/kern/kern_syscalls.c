@@ -75,7 +75,7 @@ struct sysent nosys_sysent = {
 static void
 syscall_thread_drain(struct sysent *se)
 {
-	u_int32_t cnt, oldcnt;
+	uint32_t cnt, oldcnt;
 
 	do {
 		oldcnt = se->sy_thrcnt;
@@ -91,7 +91,7 @@ syscall_thread_drain(struct sysent *se)
 int
 syscall_thread_enter(struct thread *td, struct sysent **se)
 {
-	u_int32_t cnt, oldcnt;
+	uint32_t cnt, oldcnt;
 
 	KASSERT(((*se)->sy_thrcnt & SY_THR_STATIC) == 0,
 	    ("%s: not a static syscall", __func__));
@@ -110,7 +110,7 @@ syscall_thread_enter(struct thread *td, struct sysent **se)
 void
 syscall_thread_exit(struct thread *td, struct sysent *se)
 {
-	u_int32_t cnt, oldcnt;
+	uint32_t cnt, oldcnt;
 
 	KASSERT((se->sy_thrcnt & SY_THR_STATIC) == 0,
 	    ("%s: not a static syscall", __func__));
@@ -184,9 +184,10 @@ kern_syscall_module_handler(struct sysent *sysents, struct module *mod,
     int what, void *arg)
 {
 	struct syscall_module_data *data = arg;
-	modspecific_t ms = { 0 };
+	modspecific_t ms;
 	int error;
 
+	bzero(&ms, sizeof(ms));
 	switch (what) {
 	case MOD_LOAD:
 		error = kern_syscall_register(sysents, data->offset,

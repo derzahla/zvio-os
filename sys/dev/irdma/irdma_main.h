@@ -39,10 +39,12 @@
 #include <netinet/ip6.h>
 #include <netinet/udp.h>
 #include <netinet/tcp.h>
+#include <sys/rman.h>
 #include <sys/socket.h>
 #include <netinet/if_ether.h>
 #include <linux/slab.h>
 #include <linux/rculist.h>
+#include <rdma/uverbs_ioctl.h>
 #include <rdma/ib_smi.h>
 #include <rdma/ib_verbs.h>
 #include <rdma/ib_pack.h>
@@ -413,6 +415,13 @@ static inline struct irdma_device *to_iwdev(struct ib_device *ibdev)
 static inline struct irdma_ucontext *to_ucontext(struct ib_ucontext *ibucontext)
 {
 	return container_of(ibucontext, struct irdma_ucontext, ibucontext);
+}
+
+static inline struct irdma_user_mmap_entry *
+to_irdma_mmap_entry(struct rdma_user_mmap_entry *rdma_entry)
+{
+	return container_of(rdma_entry, struct irdma_user_mmap_entry,
+			    rdma_entry);
 }
 
 static inline struct irdma_pd *to_iwpd(struct ib_pd *ibpd)

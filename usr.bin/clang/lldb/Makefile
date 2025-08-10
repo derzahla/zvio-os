@@ -33,13 +33,14 @@ DEPENDFILES+=	${TGHDRS:C/$/.d/}
 DPSRCS+=	${TGHDRS}
 CLEANFILES+=	${TGHDRS} ${TGHDRS:C/$/.d/}
 
+LIBADD=		tinfow
 LIBADD+=	edit
 LIBADD+=	execinfo
 LIBADD+=	kvm
 LIBADD+=	lua
 LIBADD+=	lzma
 LIBADD+=	ncursesw
-LIBADD+=	panel
+LIBADD+=	panelw
 LIBADD+=	pthread
 LIBADD+=	z
 LIBADD+=	zstd

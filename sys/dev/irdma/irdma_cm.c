@@ -1664,9 +1664,11 @@ irdma_get_vlan_mac_ipv6(struct iw_cm_id *cm_id, u32 *addr, u16 *vlan_id, u8 *mac
 u16
 irdma_get_vlan_ipv4(struct iw_cm_id *cm_id, u32 *addr)
 {
+	u16 vlan_id = 0xFFFF;
+
+#ifdef INET
 	if_t netdev;
 	struct vnet *vnet = &init_net;
-	u16 vlan_id = 0xFFFF;
 
 #ifdef VIMAGE
 	vnet = irdma_cmid_to_vnet(cm_id);
@@ -1676,6 +1678,7 @@ irdma_get_vlan_ipv4(struct iw_cm_id *cm_id, u32 *addr)
 		vlan_id = rdma_vlan_dev_vlan_id(netdev);
 		dev_put(netdev);
 	}
+#endif
 
 	return vlan_id;
 }
@@ -1715,7 +1718,8 @@ irdma_manage_qhash_wait(struct irdma_pci_f *rf, struct irdma_cm_info *cm_info)
  * on the adapter and adds the associated qhash filter
  */
 static u_int
-irdma_add_mqh_ifa_cb(void *arg, struct ifaddr *ifa, u_int count){
+irdma_add_mqh_ifa_cb(void *arg, struct ifaddr *ifa, u_int count)
+{
 	struct irdma_add_mqh_cbs *cbs = arg;
 	struct irdma_cm_listener *child_listen_node;
 	struct irdma_cm_info *cm_info = cbs->cm_info;
@@ -3485,7 +3489,7 @@ irdma_free_lsmm_rsrc(struct irdma_qp *iwqp)
 
 	if (iwqp->ietf_mem.va) {
 		if (iwqp->lsmm_mr)
-			iwdev->ibdev.dereg_mr(iwqp->lsmm_mr);
+			iwdev->ibdev.dereg_mr(iwqp->lsmm_mr, NULL);
 
 		irdma_free_dma_mem(iwdev->rf->sc_dev.hw,
 				   &iwqp->ietf_mem);

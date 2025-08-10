@@ -26,7 +26,6 @@
  * SUCH DAMAGE.
  */
 
-#include <sys/cdefs.h>
 #include "opt_posix.h"
 
 #include <sys/param.h>
@@ -310,15 +309,6 @@ linux_set_upcall(struct thread *td, register_t stack)
 }
 
 int
-linux_mmap2(struct thread *td, struct linux_mmap2_args *args)
-{
-
-	return (linux_mmap_common(td, args->addr, args->len, args->prot,
-		args->flags, args->fd, (uint64_t)(uint32_t)args->pgoff *
-		PAGE_SIZE));
-}
-
-int
 linux_mmap(struct thread *td, struct linux_mmap_args *args)
 {
 	int error;
@@ -331,20 +321,6 @@ linux_mmap(struct thread *td, struct linux_mmap_args *args)
 	return (linux_mmap_common(td, linux_args.addr, linux_args.len,
 	    linux_args.prot, linux_args.flags, linux_args.fd,
 	    (uint32_t)linux_args.pgoff));
-}
-
-int
-linux_mprotect(struct thread *td, struct linux_mprotect_args *uap)
-{
-
-	return (linux_mprotect_common(td, PTROUT(uap->addr), uap->len, uap->prot));
-}
-
-int
-linux_madvise(struct thread *td, struct linux_madvise_args *uap)
-{
-
-	return (linux_madvise_common(td, PTROUT(uap->addr), uap->len, uap->behav));
 }
 
 int
@@ -713,7 +689,6 @@ linux_uselib(struct thread *td, struct linux_uselib_args *args)
 	vm_offset_t vmaddr;
 	unsigned long file_offset;
 	unsigned long bss_size;
-	char *library;
 	ssize_t aresid;
 	int error;
 	bool locked, opened, textset;
@@ -724,22 +699,14 @@ linux_uselib(struct thread *td, struct linux_uselib_args *args)
 	textset = false;
 	opened = false;
 
-	if (!LUSECONVPATH(td)) {
-		NDINIT(&ni, LOOKUP, ISOPEN | FOLLOW | LOCKLEAF | AUDITVNODE1,
-		    UIO_USERSPACE, args->library, td);
-		error = namei(&ni);
-	} else {
-		LCONVPATHEXIST(args->library, &library);
-		NDINIT(&ni, LOOKUP, ISOPEN | FOLLOW | LOCKLEAF | AUDITVNODE1,
-		    UIO_SYSSPACE, library, td);
-		error = namei(&ni);
-		LFREEPATH(library);
-	}
+	NDINIT(&ni, LOOKUP, ISOPEN | FOLLOW | LOCKLEAF | AUDITVNODE1,
+	    UIO_USERSPACE, args->library);
+	error = namei(&ni);
 	if (error)
 		goto cleanup;
 
 	vp = ni.ni_vp;
-	NDFREE(&ni, NDF_ONLY_PNBUF);
+	NDFREE_PNBUF(&ni);
 
 	/*
 	 * From here on down, we have a locked vnode that must be unlocked.

@@ -414,7 +414,7 @@ update_clip_db(void)
 	VNET_FOREACH(vnet_iter) {
 		CURVNET_SET_QUIET(vnet_iter);
 		CK_STAILQ_FOREACH(ia, &V_in6_ifaddrhead, ia_link) {
-			if (ia->ia_ifp->if_flags & IFF_LOOPBACK)
+			if (if_getflags(ia->ia_ifp) & IFF_LOOPBACK)
 				continue;
 			in6 = &ia->ia_addr.sin6_addr;
 			KASSERT(!IN6_IS_ADDR_MULTICAST(in6),
@@ -576,7 +576,7 @@ update_hw_clip_table(struct adapter *sc)
 	rc = begin_synchronized_op(sc, NULL, HOLD_LOCK, "t4clip");
 	if (rc != 0)
 		return (rc);
-	if (hw_off_limits(sc))
+	if (!hw_all_ok(sc))
 		goto done;	/* with rc = 0, we don't want to reschedule. */
 	while (!TAILQ_EMPTY(&sc->clip_pending)) {
 		ce = TAILQ_FIRST(&sc->clip_pending);
@@ -717,7 +717,7 @@ done:
 }
 
 static void
-t4_ifaddr_event(void *arg __unused, struct ifnet *ifp, struct ifaddr *ifa,
+t4_ifaddr_event(void *arg __unused, if_t ifp, struct ifaddr *ifa,
     int event)
 {
 	struct in6_addr *in6;
@@ -726,7 +726,7 @@ t4_ifaddr_event(void *arg __unused, struct ifnet *ifp, struct ifaddr *ifa,
 		return;		/* Automatic updates not allowed. */
 	if (ifa->ifa_addr->sa_family != AF_INET6)
 		return;
-	if (ifp->if_flags & IFF_LOOPBACK)
+	if (if_getflags(ifp) & IFF_LOOPBACK)
 		return;
 	in6 = &((struct in6_ifaddr *)ifa)->ia_addr.sin6_addr;
 	if (IN6_IS_ADDR_LOOPBACK(in6) || IN6_IS_ADDR_MULTICAST(in6))

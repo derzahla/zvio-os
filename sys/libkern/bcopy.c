@@ -50,7 +50,6 @@ static char *rcsid = "$NetBSD: bcopy.c,v 1.2 1997/04/16 22:09:41 thorpej Exp $";
 
 #undef memcpy
 #undef memmove
-#undef bcopy
 
 /*
  * sizeof(word) MUST BE A POWER OF TWO
@@ -145,10 +144,3 @@ done:
 }
 
 __strong_reference(memcpy, memmove);
-
-void
-(bcopy)(const void *src0, void *dst0, size_t length)
-{
-
-	memcpy(dst0, src0, length);
-}

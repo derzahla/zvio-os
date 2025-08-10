@@ -651,7 +651,7 @@ tegra_ahci_probe(device_t dev)
 	if (!ofw_bus_search_compatible(dev, compat_data)->ocd_data)
 		return (ENXIO);
 
-	device_set_desc_copy(dev, "AHCI SATA controller");
+	device_set_desc(dev, "AHCI SATA controller");
 	return (BUS_PROBE_DEFAULT);
 }
 
@@ -770,7 +770,7 @@ static device_method_t tegra_ahci_methods[] = {
 	DEVMETHOD(bus_release_resource,	ahci_release_resource),
 	DEVMETHOD(bus_setup_intr,	ahci_setup_intr),
 	DEVMETHOD(bus_teardown_intr,	ahci_teardown_intr),
-	DEVMETHOD(bus_child_location_str, ahci_child_location_str),
+	DEVMETHOD(bus_child_location,	ahci_child_location),
 	DEVMETHOD(bus_get_dma_tag,	ahci_get_dma_tag),
 
 	DEVMETHOD_END
@@ -778,5 +778,4 @@ static device_method_t tegra_ahci_methods[] = {
 
 static DEFINE_CLASS_0(ahci, tegra_ahci_driver, tegra_ahci_methods,
     sizeof(struct tegra_ahci_sc));
-DRIVER_MODULE(tegra_ahci, simplebus, tegra_ahci_driver, ahci_devclass,
-    NULL, NULL);
+DRIVER_MODULE(tegra_ahci, simplebus, tegra_ahci_driver, NULL, NULL);

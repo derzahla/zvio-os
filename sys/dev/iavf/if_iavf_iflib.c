@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: BSD-3-Clause */
-/*  Copyright (c) 2021, Intel Corporation
+/*  Copyright (c) 2024, Intel Corporation
  *  All rights reserved.
  *
  *  Redistribution and use in source and binary forms, with or without
@@ -125,8 +125,7 @@ static driver_t iavf_driver = {
 	"iavf", iavf_methods, sizeof(struct iavf_sc),
 };
 
-devclass_t iavf_devclass;
-DRIVER_MODULE(iavf, pci, iavf_driver, iavf_devclass, 0, 0);
+DRIVER_MODULE(iavf, pci, iavf_driver, 0, 0);
 MODULE_VERSION(iavf, 1);
 
 MODULE_DEPEND(iavf, pci, 1, 1, 1);
@@ -371,7 +370,7 @@ iavf_if_attach_pre(if_ctx_t ctx)
 	}
 	scctx->isc_rxqsizes[0] = roundup2(scctx->isc_nrxd[0]
 	    * sizeof(union iavf_32byte_rx_desc), DBA_ALIGN);
-	scctx->isc_msix_bar = PCIR_BAR(IAVF_MSIX_BAR);
+	scctx->isc_msix_bar = pci_msix_table_bar(dev);
 	scctx->isc_tx_nsegments = IAVF_MAX_TX_SEGS;
 	scctx->isc_tx_tso_segments_max = IAVF_MAX_TSO_SEGS;
 	scctx->isc_tx_tso_size_max = IAVF_TSO_SIZE;
@@ -379,9 +378,6 @@ iavf_if_attach_pre(if_ctx_t ctx)
 	scctx->isc_rss_table_size = IAVF_RSS_VSI_LUT_SIZE;
 	scctx->isc_capabilities = scctx->isc_capenable = IAVF_CAPS;
 	scctx->isc_tx_csum_flags = CSUM_OFFLOAD;
-
-	/* Update OS cache of MSIX control register values */
-	iavf_update_msix_devinfo(dev);
 
 	return (0);
 
@@ -464,13 +460,14 @@ iavf_setup_vc_tq(struct iavf_sc *sc)
 static int
 iavf_if_attach_post(if_ctx_t ctx)
 {
-	device_t dev;
+#ifdef IXL_DEBUG
+	device_t dev = iflib_get_dev(ctx);
+#endif
 	struct iavf_sc	*sc;
 	struct iavf_hw	*hw;
 	struct iavf_vsi *vsi;
 	int error = 0;
 
-	dev = iflib_get_dev(ctx);
 	INIT_DBG_DEV(dev, "begin");
 
 	sc = iavf_sc_from_ctx(ctx);
@@ -730,7 +727,7 @@ iavf_if_init(if_ctx_t ctx)
 
 	INIT_DBG_IF(ifp, "begin");
 
-	IFLIB_CTX_ASSERT(ctx);
+	sx_assert(iflib_ctx_lock_get(ctx), SA_XLOCKED);
 
 	error = iavf_reset_complete(hw);
 	if (error) {
@@ -762,7 +759,7 @@ iavf_if_init(if_ctx_t ctx)
 	/* Make sure queues are disabled */
 	iavf_disable_queues_with_retries(sc);
 
-	bcopy(IF_LLADDR(ifp), tmpaddr, ETHER_ADDR_LEN);
+	bcopy(if_getlladdr(ifp), tmpaddr, ETHER_ADDR_LEN);
 	if (!cmp_etheraddr(hw->mac.addr, tmpaddr) &&
 	    (iavf_validate_mac_addr(tmpaddr) == IAVF_SUCCESS)) {
 		error = iavf_del_mac_filter(sc, hw->mac.addr);
@@ -872,7 +869,7 @@ iavf_if_msix_intr_assign(if_ctx_t ctx, int msix __unused)
 fail:
 	iflib_irq_free(ctx, &vsi->irq);
 	rx_que = vsi->rx_queues;
-	for (int i = 0; i < vsi->num_rx_queues; i++, rx_que++)
+	for (i = 0; i < vsi->num_rx_queues; i++, rx_que++)
 		iflib_irq_free(ctx, &rx_que->que_irq);
 	return (err);
 }
@@ -1560,12 +1557,12 @@ iavf_setup_interface(struct iavf_sc *sc)
 {
 	struct iavf_vsi *vsi = &sc->vsi;
 	if_ctx_t ctx = vsi->ctx;
-	struct ifnet *ifp = iflib_get_ifp(ctx);
+	if_t ifp = iflib_get_ifp(ctx);
 
 	iavf_dbg_init(sc, "begin\n");
 
 	vsi->shared->isc_max_frame_size =
-	    ifp->if_mtu + ETHER_HDR_LEN + ETHER_CRC_LEN
+	    if_getmtu(ifp) + ETHER_HDR_LEN + ETHER_CRC_LEN
 	    + ETHER_VLAN_ENCAP_LEN;
 
 	iavf_set_initial_baudrate(ifp);
@@ -1787,10 +1784,6 @@ iavf_update_link_status(struct iavf_sc *sc)
 static void
 iavf_stop(struct iavf_sc *sc)
 {
-	struct ifnet *ifp;
-
-	ifp = sc->vsi.ifp;
-
 	iavf_clear_state(&sc->state, IAVF_STATE_RUNNING);
 
 	iavf_disable_intr(&sc->vsi);

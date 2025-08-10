@@ -26,7 +26,6 @@
  * THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
-#include <sys/cdefs.h>
 #include "namespace.h"
 #include <sys/types.h>
 #include <errno.h>
@@ -445,6 +444,18 @@ getenv(const char *name)
 
 
 /*
+ * Runs getenv() unless the current process is tainted by uid or gid changes, in
+ * which case it will return NULL.
+ */
+char *
+secure_getenv(const char *name)
+{
+	if (issetugid())
+		return (NULL);
+	return (getenv(name));
+}
+
+/*
  * Set the value of a variable.  Older settings are labeled as inactive.  If an
  * older setting has enough room to store the new value, it will be reused.  No
  * previous variables are ever freed here to avoid causing a segmentation fault
@@ -684,6 +695,31 @@ unsetenv(const char *name)
 	}
 	if (newEnvActive != envActive)
 		__rebuild_environ(newEnvActive);
+
+	return (0);
+}
+
+/*
+ * Unset all variable by flagging them as inactive.  No variable is
+ * ever freed.
+ */
+int
+clearenv(void)
+{
+	int ndx;
+
+	/* Initialize environment. */
+	if (__merge_environ() == -1 || (envVars == NULL && __build_env() == -1))
+		return (-1);
+
+	/* Remove from the end to not shuffle memory too much. */
+	for (ndx = envVarsTotal - 1; ndx >= 0; ndx--) {
+		envVars[ndx].active = false;
+		if (envVars[ndx].putenv)
+			__remove_putenv(ndx);
+	}
+
+	__rebuild_environ(0);
 
 	return (0);
 }

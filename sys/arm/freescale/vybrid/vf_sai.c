@@ -44,7 +44,6 @@
 #include <sys/watchdog.h>
 
 #include <dev/sound/pcm/sound.h>
-#include <dev/sound/chip.h>
 #include <mixer_if.h>
 
 #include <dev/ofw/openfirm.h>
@@ -220,11 +219,11 @@ static int
 saimixer_set(struct snd_mixer *m, unsigned dev,
     unsigned left, unsigned right)
 {
+#if 0
 	struct sc_pcminfo *scp;
 
 	scp = mix_getdevinfo(m);
 
-#if 0
 	device_printf(scp->dev, "saimixer_set() %d %d\n",
 	    left, right);
 #endif
@@ -462,7 +461,7 @@ find_edma_controller(struct sc_info *sc)
 	sc->edma_chnum = edma_sc->channel_configure(edma_sc, edma_mux_group,
 	    edma_src_transmit);
 	if (sc->edma_chnum < 0) {
-		/* cant setup eDMA */
+		/* can't setup eDMA */
 		return (ENXIO);
 	}
 
@@ -797,6 +796,6 @@ static driver_t sai_pcm_driver = {
 	PCM_SOFTC_SIZE,
 };
 
-DRIVER_MODULE(sai, simplebus, sai_pcm_driver, pcm_devclass, 0, 0);
+DRIVER_MODULE(sai, simplebus, sai_pcm_driver, 0, 0);
 MODULE_DEPEND(sai, sound, SOUND_MINVER, SOUND_PREFVER, SOUND_MAXVER);
 MODULE_VERSION(sai, 1);

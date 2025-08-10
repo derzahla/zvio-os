@@ -66,8 +66,6 @@
 
 #include "chipc_private.h"
 
-devclass_t bhnd_chipc_devclass;	/**< bhnd(4) chipcommon device class */
-
 static struct bhnd_device_quirk chipc_quirks[];
 
 /* Supported device identifiers */
@@ -125,13 +123,13 @@ static void		 chipc_disable_otp_power(struct chipc_softc *sc);
 static int		 chipc_enable_sprom_pins(struct chipc_softc *sc);
 static void		 chipc_disable_sprom_pins(struct chipc_softc *sc);
 
-static int		 chipc_try_activate_resource(struct chipc_softc *sc,
+static int		 chipc_try_activate_resource(device_t dev,
 			     device_t child, int type, int rid,
 			     struct resource *r, bool req_direct);
 
 static int		 chipc_init_rman(struct chipc_softc *sc);
 static void		 chipc_free_rman(struct chipc_softc *sc);
-static struct rman	*chipc_get_rman(struct chipc_softc *sc, int type);
+static struct rman	*chipc_get_rman(device_t dev, int type, u_int flags);
 
 /* quirk and capability flag convenience macros */
 #define	CHIPC_QUIRK(_sc, _name)	\
@@ -594,28 +592,6 @@ chipc_print_child(device_t dev, device_t child)
 	return (retval);
 }
 
-static int
-chipc_child_pnpinfo_str(device_t dev, device_t child, char *buf,
-    size_t buflen)
-{
-	if (buflen == 0)
-		return (EOVERFLOW);
-
-	*buf = '\0';
-	return (0);
-}
-
-static int
-chipc_child_location_str(device_t dev, device_t child, char *buf,
-    size_t buflen)
-{
-	if (buflen == 0)
-		return (EOVERFLOW);
-
-	*buf = '\0';
-	return (ENXIO);
-}
-
 static device_t
 chipc_add_child(device_t dev, u_int order, const char *name, int unit)
 {
@@ -771,10 +747,13 @@ chipc_free_rman(struct chipc_softc *sc)
  * 
  * @param sc The chipc device state.
  * @param type The resource type (e.g. SYS_RES_MEMORY, SYS_RES_IRQ, ...)
+ * @param flags Resource flags (e.g. RF_PREFETCHABLE)
  */
 static struct rman *
-chipc_get_rman(struct chipc_softc *sc, int type)
+chipc_get_rman(device_t dev, int type, u_int flags)
 {	
+	struct chipc_softc *sc = device_get_softc(dev);
+
 	switch (type) {
 	case SYS_RES_MEMORY:
 		return (&sc->mem_rman);
@@ -806,7 +785,7 @@ chipc_alloc_resource(device_t dev, device_t child, int type,
 	rle = NULL;
 
 	/* Fetch the resource manager, delegate request if necessary */
-	rm = chipc_get_rman(sc, type);
+	rm = chipc_get_rman(dev, type, flags);
 	if (rm == NULL) {
 		/* Requested resource type is delegated to our parent */
 		rv = bus_generic_rl_alloc_resource(dev, child, type, rid,
@@ -875,29 +854,11 @@ chipc_alloc_resource(device_t dev, device_t child, int type,
 		return (NULL);
 
 	/* Make our rman reservation */
-	rv = rman_reserve_resource(rm, start, end, count, flags & ~RF_ACTIVE,
-	    child);
+	rv = bus_generic_rman_alloc_resource(dev, child, type, rid, start, end,
+	    count, flags);
 	if (rv == NULL) {
 		chipc_release_region(sc, cr, RF_ALLOCATED);
 		return (NULL);
-	}
-
-	rman_set_rid(rv, *rid);
-
-	/* Activate */
-	if (flags & RF_ACTIVE) {
-		error = bus_activate_resource(child, type, *rid, rv);
-		if (error) {
-			device_printf(dev,
-			    "failed to activate entry %#x type %d for "
-				"child %s: %d\n",
-			     *rid, type, device_get_nameunit(child), error);
-
-			chipc_release_region(sc, cr, RF_ALLOCATED);
-			rman_release_resource(rv);
-
-			return (NULL);
-		}
 	}
 
 	/* Update child's resource list entry */
@@ -924,7 +885,7 @@ chipc_release_resource(device_t dev, device_t child, int type, int rid,
 	sc = device_get_softc(dev);
 
 	/* Handled by parent bus? */
-	rm = chipc_get_rman(sc, type);
+	rm = chipc_get_rman(dev, type, rman_get_flags(r));
 	if (rm == NULL || !rman_is_region_manager(r, rm)) {
 		return (bus_generic_rl_release_resource(dev, child, type, rid,
 		    r));
@@ -936,13 +897,8 @@ chipc_release_resource(device_t dev, device_t child, int type, int rid,
 		return (EINVAL);
 
 	/* Deactivate resources */
-	if (rman_get_flags(r) & RF_ACTIVE) {
-		error = BUS_DEACTIVATE_RESOURCE(dev, child, type, rid, r);
-		if (error)
-			return (error);
-	}
-
-	if ((error = rman_release_resource(r)))
+	error = bus_generic_rman_release_resource(dev, child, type, rid, r);
+	if (error != 0)
 		return (error);
 
 	/* Drop allocation reference */
@@ -967,7 +923,7 @@ chipc_adjust_resource(device_t dev, device_t child, int type,
 	sc = device_get_softc(dev);
 
 	/* Handled by parent bus? */
-	rm = chipc_get_rman(sc, type);
+	rm = chipc_get_rman(dev, type, rman_get_flags(r));
 	if (rm == NULL || !rman_is_region_manager(r, rm)) {
 		return (bus_generic_adjust_resource(dev, child, type, r, start,
 		    end));
@@ -1002,16 +958,17 @@ chipc_adjust_resource(device_t dev, device_t child, int type,
  * as RF_ACTIVE if bhnd direct resource allocation fails.
  */
 static int
-chipc_try_activate_resource(struct chipc_softc *sc, device_t child, int type,
+chipc_try_activate_resource(device_t dev, device_t child, int type,
     int rid, struct resource *r, bool req_direct)
 {
+	struct chipc_softc	*sc = device_get_softc(dev);
 	struct rman		*rm;
 	struct chipc_region	*cr;
 	bhnd_size_t		 cr_offset;
 	rman_res_t		 r_start, r_end, r_size;
 	int			 error;
 
-	rm = chipc_get_rman(sc, type);
+	rm = chipc_get_rman(dev, type, rman_get_flags(r));
 	if (rm == NULL || !rman_is_region_manager(r, rm))
 		return (EINVAL);
 
@@ -1057,21 +1014,18 @@ static int
 chipc_activate_bhnd_resource(device_t dev, device_t child, int type,
     int rid, struct bhnd_resource *r)
 {
-	struct chipc_softc	*sc;
 	struct rman		*rm;
 	int			 error;
 
-	sc = device_get_softc(dev);
-
 	/* Delegate non-locally managed resources to parent */
-	rm = chipc_get_rman(sc, type);
+	rm = chipc_get_rman(dev, type, rman_get_flags(r->res));
 	if (rm == NULL || !rman_is_region_manager(r->res, rm)) {
 		return (bhnd_bus_generic_activate_resource(dev, child, type,
 		    rid, r));
 	}
 
 	/* Try activating the chipc region resource */
-	error = chipc_try_activate_resource(sc, child, type, rid, r->res,
+	error = chipc_try_activate_resource(dev, child, type, rid, r->res,
 	    false);
 	if (error)
 		return (error);
@@ -1088,20 +1042,17 @@ static int
 chipc_activate_resource(device_t dev, device_t child, int type, int rid,
     struct resource *r)
 {
-	struct chipc_softc	*sc;
 	struct rman		*rm;
 
-	sc = device_get_softc(dev);
-
 	/* Delegate non-locally managed resources to parent */
-	rm = chipc_get_rman(sc, type);
+	rm = chipc_get_rman(dev, type, rman_get_flags(r));
 	if (rm == NULL || !rman_is_region_manager(r, rm)) {
 		return (bus_generic_activate_resource(dev, child, type, rid,
 		    r));
 	}
 
 	/* Try activating the chipc region-based resource */
-	return (chipc_try_activate_resource(sc, child, type, rid, r, true));
+	return (chipc_try_activate_resource(dev, child, type, rid, r, true));
 }
 
 /**
@@ -1119,7 +1070,7 @@ chipc_deactivate_resource(device_t dev, device_t child, int type,
 	sc = device_get_softc(dev);
 
 	/* Handled by parent bus? */
-	rm = chipc_get_rman(sc, type);
+	rm = chipc_get_rman(dev, type, rman_get_flags(r));
 	if (rm == NULL || !rman_is_region_manager(r, rm)) {
 		return (bus_generic_deactivate_resource(dev, child, type, rid,
 		    r));
@@ -1407,8 +1358,6 @@ static device_method_t chipc_methods[] = {
 	/* Bus interface */
 	DEVMETHOD(bus_probe_nomatch,		chipc_probe_nomatch),
 	DEVMETHOD(bus_print_child,		chipc_print_child),
-	DEVMETHOD(bus_child_pnpinfo_str,	chipc_child_pnpinfo_str),
-	DEVMETHOD(bus_child_location_str,	chipc_child_location_str),
 
 	DEVMETHOD(bus_add_child,		chipc_add_child),
 	DEVMETHOD(bus_child_deleted,		chipc_child_deleted),
@@ -1422,6 +1371,7 @@ static device_method_t chipc_methods[] = {
 	DEVMETHOD(bus_activate_resource,	chipc_activate_resource),
 	DEVMETHOD(bus_deactivate_resource,	chipc_deactivate_resource),
 	DEVMETHOD(bus_get_resource_list,	chipc_get_resource_list),
+	DEVMETHOD(bus_get_rman,			chipc_get_rman),
 
 	DEVMETHOD(bus_setup_intr,		bus_generic_setup_intr),
 	DEVMETHOD(bus_teardown_intr,		bus_generic_teardown_intr),
@@ -1443,7 +1393,7 @@ static device_method_t chipc_methods[] = {
 };
 
 DEFINE_CLASS_0(bhnd_chipc, bhnd_chipc_driver, chipc_methods, sizeof(struct chipc_softc));
-EARLY_DRIVER_MODULE(bhnd_chipc, bhnd, bhnd_chipc_driver, bhnd_chipc_devclass, 0, 0,
+EARLY_DRIVER_MODULE(bhnd_chipc, bhnd, bhnd_chipc_driver, 0, 0,
     BUS_PASS_BUS + BUS_PASS_ORDER_MIDDLE);
 MODULE_DEPEND(bhnd_chipc, bhnd, 1, 1, 1);
 MODULE_VERSION(bhnd_chipc, 1);

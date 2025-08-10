@@ -43,6 +43,7 @@
 #include <sys/kernel.h>
 #include <sys/bus.h>
 #include <sys/module.h>
+#include <sys/sbuf.h>
 #include <sys/systm.h>
 
 #include <machine/bus.h>
@@ -163,22 +164,13 @@ bhndb_print_child(device_t dev, device_t child)
 }
 
 static int
-bhndb_child_pnpinfo_str(device_t bus, device_t child, char *buf,
-    size_t buflen)
-{
-	*buf = '\0';
-	return (0);
-}
-
-static int
-bhndb_child_location_str(device_t dev, device_t child, char *buf,
-    size_t buflen)
+bhndb_child_location(device_t dev, device_t child, struct sbuf *sb)
 {
 	struct bhndb_softc *sc;
 
 	sc = device_get_softc(dev);
 
-	snprintf(buf, buflen, "base=0x%llx",
+	sbuf_printf(sb, "base=0x%llx",
 	    (unsigned long long) sc->chipid.enum_addr);
 	return (0);
 }
@@ -1013,6 +1005,7 @@ bhndb_alloc_resource(device_t dev, device_t child, int type,
 		return (NULL);
 
 	rman_set_rid(rv, *rid);
+	rman_set_type(rv, type);
 
 	/* Activate */
 	if (flags & RF_ACTIVE) {
@@ -1120,7 +1113,7 @@ bhndb_adjust_resource(device_t dev, device_t child, int type,
 		goto done;
 
 	/* Otherwise, the range is limited by the bridged resource mapping */
-	error = bhndb_find_resource_limits(sc->bus_res, type, r, &mstart,
+	error = bhndb_find_resource_limits(sc->bus_res, r, &mstart,
 	    &mend);
 	if (error)
 		goto done;
@@ -2207,8 +2200,7 @@ static device_method_t bhndb_methods[] = {
 	/* Bus interface */
 	DEVMETHOD(bus_probe_nomatch,		bhndb_probe_nomatch),
 	DEVMETHOD(bus_print_child,		bhndb_print_child),
-	DEVMETHOD(bus_child_pnpinfo_str,	bhndb_child_pnpinfo_str),
-	DEVMETHOD(bus_child_location_str,	bhndb_child_location_str),
+	DEVMETHOD(bus_child_location,		bhndb_child_location),
 	DEVMETHOD(bus_add_child,		bhndb_add_child),
 	DEVMETHOD(bus_child_deleted,		bhndb_child_deleted),
 
@@ -2310,8 +2302,6 @@ static device_method_t bhndb_methods[] = {
 
 	DEVMETHOD_END
 };
-
-devclass_t bhndb_devclass;
 
 DEFINE_CLASS_0(bhndb, bhndb_driver, bhndb_methods, sizeof(struct bhndb_softc));
 

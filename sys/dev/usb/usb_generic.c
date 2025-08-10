@@ -774,8 +774,8 @@ ugen_get_iface_driver(struct usb_fifo *f, struct usb_gen_descriptor *ugd)
 	struct usb_interface *iface;
 	const char *ptr;
 	const char *desc;
-	unsigned int len;
-	unsigned int maxlen;
+	unsigned len;
+	unsigned maxlen;
 	char buf[128];
 	int error;
 
@@ -1990,7 +1990,7 @@ ugen_get_port_path(struct usb_fifo *f, struct usb_device_port_path *dpp)
 {
 	struct usb_device *udev = f->udev;
 	struct usb_device *next;
-	unsigned int nlevel = 0;
+	unsigned nlevel = 0;
 
 	if (udev == NULL)
 		goto error;
@@ -2377,12 +2377,10 @@ ugen_ioctl_post(struct usb_fifo *f, u_long cmd, void *addr, int fflags)
 		break;
 
 	case USB_IFACE_DRIVER_ACTIVE:
-
 		n = *u.pint & 0xFF;
-
 		iface = usbd_get_iface(f->udev, n);
-
-		if (iface && iface->subdev)
+		if (iface != NULL && iface->subdev != NULL &&
+		    device_is_alive(iface->subdev))
 			error = 0;
 		else
 			error = ENXIO;

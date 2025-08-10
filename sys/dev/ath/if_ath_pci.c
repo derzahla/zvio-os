@@ -269,11 +269,6 @@ ath_pci_attach(device_t dev)
 		    __func__, fw->data);
 		sc->sc_eepromdata =
 		    malloc(fw->datasize, M_TEMP, M_WAITOK | M_ZERO);
-		if (! sc->sc_eepromdata) {
-			device_printf(dev, "%s: can't malloc eepromdata\n",
-			    __func__);
-			goto bad4;
-		}
 		memcpy(sc->sc_eepromdata, fw->data, fw->datasize);
 		firmware_put(fw, 0);
 	}
@@ -383,13 +378,14 @@ static device_method_t ath_pci_methods[] = {
 	DEVMETHOD(device_resume,	ath_pci_resume),
 	{ 0,0 }
 };
+
 static driver_t ath_pci_driver = {
 	"ath",
 	ath_pci_methods,
 	sizeof (struct ath_pci_softc)
 };
-static	devclass_t ath_devclass;
-DRIVER_MODULE(if_ath_pci, pci, ath_pci_driver, ath_devclass, 0, 0);
+
+DRIVER_MODULE(if_ath_pci, pci, ath_pci_driver, 0, 0);
 MODULE_VERSION(if_ath_pci, 1);
 MODULE_DEPEND(if_ath_pci, wlan, 1, 1, 1);		/* 802.11 media layer */
 MODULE_DEPEND(if_ath_pci, ath_main, 1, 1, 1);	/* if_ath driver */

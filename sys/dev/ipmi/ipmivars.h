@@ -118,6 +118,7 @@ struct ipmi_softc {
 	uint8_t			ipmi_dev_support;	/* IPMI_ADS_* */
 	struct cdev		*ipmi_cdev;
 	TAILQ_HEAD(,ipmi_request) ipmi_pending_requests;
+	TAILQ_HEAD(,ipmi_request) ipmi_pending_requests_highpri;
 	int			ipmi_driver_requests_polled;
 	eventhandler_tag	ipmi_power_cycle_tag;
 	eventhandler_tag	ipmi_watchdog_tag;
@@ -245,6 +246,7 @@ void	ipmi_complete_request(struct ipmi_softc *, struct ipmi_request *);
 struct ipmi_request *ipmi_dequeue_request(struct ipmi_softc *);
 void	ipmi_free_request(struct ipmi_request *);
 int	ipmi_polled_enqueue_request(struct ipmi_softc *, struct ipmi_request *);
+int	ipmi_polled_enqueue_request_highpri(struct ipmi_softc *, struct ipmi_request *);
 int	ipmi_submit_driver_request(struct ipmi_softc *, struct ipmi_request *,
 	    int);
 
@@ -261,7 +263,6 @@ int	ipmi_smic_attach(struct ipmi_softc *);
 int	ipmi_bt_attach(struct ipmi_softc *);
 int	ipmi_ssif_attach(struct ipmi_softc *, device_t, int);
 
-extern devclass_t ipmi_devclass;
 extern int ipmi_attached;
 
 #endif	/* !__IPMIVARS_H__ */

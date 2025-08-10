@@ -17,10 +17,6 @@
     c++
         v1
             __algorithm
-                pstl_backends
-                    cpu_backends
-                    ..
-                ..
             ..
             __atomic
             ..
@@ -35,6 +31,8 @@
             __concepts
             ..
             __condition_variable
+            ..
+            __configuration
             ..
             __coroutine
             ..
@@ -60,6 +58,8 @@
                 locale_base_api
                 ..
             ..
+            __math
+            ..
             __mdspan
             ..
             __memory
@@ -70,10 +70,12 @@
             ..
             __numeric
             ..
+            __ostream
+            ..
             __pstl
-                internal
-                    omp
-                    ..
+                backends
+                ..
+                cpu_algos
                 ..
             ..
             __random
@@ -87,6 +89,8 @@
             __system_error
             ..
             __thread
+                support
+                ..
             ..
             __tuple
             ..
@@ -97,6 +101,8 @@
             __variant
             ..
             experimental
+                __simd
+                ..
             ..
             ext
             ..
@@ -142,8 +148,6 @@
         iicbus
         ..
         io
-        ..
-        ixnvdimm
         ..
         mfi
         ..
@@ -243,6 +247,8 @@
         ..
         stripe
         ..
+        union
+        ..
         virstor
         ..
     ..
@@ -316,16 +322,6 @@
     ..
     netipsec
     ..
-    netnatm
-        api
-        ..
-        msg
-        ..
-        saal
-        ..
-        sig
-        ..
-    ..
     netpfil
         pf
         ..
@@ -340,6 +336,8 @@
     ..
     opencsd
         c_api
+        ..
+        ete
         ..
         etmv3
         ..

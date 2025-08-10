@@ -21,6 +21,8 @@
         ..
         expr
         ..
+        hostname
+        ..
         ln
         ..
         ls
@@ -134,6 +136,8 @@
                     ..
                     json
                     ..
+                    kinst
+                    ..
                     lexer
                     ..
                     llquantize
@@ -147,6 +151,8 @@
                     multiaggs
                     ..
                     offsetof
+                    ..
+                    oformat
                     ..
                     operators
                     ..
@@ -276,6 +282,8 @@
             ..
         ..
     ..
+    include
+    ..
     lib
         atf
             libatf-c
@@ -356,6 +364,8 @@
             ..
             stdlib
             ..
+            stdtime
+            ..
             string
             ..
             sys
@@ -429,6 +439,8 @@
             atf-sh
             ..
         ..
+        nuageinit
+        ..
         rc
         ..
         rtld-elf
@@ -449,6 +461,8 @@
         ..
         ifconfig
         ..
+        ipfw
+        ..
         md5
         ..
         mdconfig
@@ -464,6 +478,10 @@
         ping
         ..
         route
+        ..
+        savecore
+        ..
+        sysctl
         ..
     ..
     secure
@@ -500,6 +518,10 @@
         audit
         ..
         auditpipe
+        ..
+        cam
+            ctl
+            ..
         ..
         capsicum
         ..
@@ -747,6 +769,8 @@
                 ..
             ..
         ..
+        compat32
+        ..
         devrandom
         ..
         dtrace
@@ -757,6 +781,8 @@
         ..
         fs
             fusefs
+            ..
+            tarfs
             ..
             tmpfs
             ..
@@ -806,12 +832,16 @@
         mac
             bsdextended
             ..
+            ipacl
+            ..
             portacl
             ..
         ..
         mqueue
         ..
         net
+            if_ovpn
+            ..
             routing
             ..
         ..
@@ -833,6 +863,8 @@
         ..
         netpfil
             common
+            ..
+            ipfw
             ..
             pf
                 ioctl
@@ -877,6 +909,8 @@
         ..
         posixshm
         ..
+        sound
+        ..
         sys
         ..
         vfs
@@ -894,8 +928,14 @@
         asa
         ..
         awk
+            bugs-fixed
+            ..
+            netbsd
+            ..
         ..
         basename
+        ..
+        bintrans
         ..
         bmake
             archives
@@ -1023,6 +1063,10 @@
         ..
         du
         ..
+        env
+        ..
+        factor
+        ..
         file2c
         ..
         file
@@ -1058,6 +1102,8 @@
         locale
         ..
         lockf
+        ..
+        lorder
         ..
         m4
         ..
@@ -1101,6 +1147,12 @@
         ..
         tar
         ..
+        tee
+        ..
+        tftp
+        ..
+        touch
+        ..
         tr
         ..
         truncate
@@ -1109,15 +1161,15 @@
         ..
         units
         ..
-        uudecode
-        ..
-        uuencode
-        ..
         unifdef
         ..
         uniq
         ..
+        unzip
+        ..
         vmstat
+        ..
+        wc
         ..
         xargs
         ..
@@ -1132,6 +1184,8 @@
     ..
     usr.sbin
         chown
+        ..
+        ctladm
         ..
         daemon
         ..

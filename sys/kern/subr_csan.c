@@ -441,7 +441,7 @@ kcsan_copyout(const void *kaddr, void *uaddr, size_t len)
 	}
 
 #define	_CSAN_ATOMIC_FUNC_LOAD(name, type)				\
-	type kcsan_atomic_load_##name(volatile type *ptr)		\
+	type kcsan_atomic_load_##name(const volatile type *ptr)		\
 	{								\
 		kcsan_access((uintptr_t)ptr, sizeof(type), false, true,	\
 		    __RET_ADDR);					\
@@ -568,10 +568,8 @@ CSAN_ATOMIC_FUNC_SET(32, uint32_t)
 CSAN_ATOMIC_FUNC_SUBTRACT(32, uint32_t)
 CSAN_ATOMIC_FUNC_STORE(32, uint32_t)
 CSAN_ATOMIC_FUNC_SWAP(32, uint32_t)
-#if !defined(__aarch64__)
 CSAN_ATOMIC_FUNC_TESTANDCLEAR(32, uint32_t)
 CSAN_ATOMIC_FUNC_TESTANDSET(32, uint32_t)
-#endif
 
 CSAN_ATOMIC_FUNC_ADD(64, uint64_t)
 CSAN_ATOMIC_FUNC_CLEAR(64, uint64_t)
@@ -584,10 +582,8 @@ CSAN_ATOMIC_FUNC_SET(64, uint64_t)
 CSAN_ATOMIC_FUNC_SUBTRACT(64, uint64_t)
 CSAN_ATOMIC_FUNC_STORE(64, uint64_t)
 CSAN_ATOMIC_FUNC_SWAP(64, uint64_t)
-#if !defined(__aarch64__)
 CSAN_ATOMIC_FUNC_TESTANDCLEAR(64, uint64_t)
 CSAN_ATOMIC_FUNC_TESTANDSET(64, uint64_t)
-#endif
 
 CSAN_ATOMIC_FUNC_ADD(char, uint8_t)
 CSAN_ATOMIC_FUNC_CLEAR(char, uint8_t)
@@ -632,10 +628,8 @@ CSAN_ATOMIC_FUNC_SET(int, u_int)
 CSAN_ATOMIC_FUNC_SUBTRACT(int, u_int)
 CSAN_ATOMIC_FUNC_STORE(int, u_int)
 CSAN_ATOMIC_FUNC_SWAP(int, u_int)
-#if !defined(__aarch64__)
 CSAN_ATOMIC_FUNC_TESTANDCLEAR(int, u_int)
 CSAN_ATOMIC_FUNC_TESTANDSET(int, u_int)
-#endif
 
 CSAN_ATOMIC_FUNC_ADD(long, u_long)
 CSAN_ATOMIC_FUNC_CLEAR(long, u_long)
@@ -648,11 +642,9 @@ CSAN_ATOMIC_FUNC_SET(long, u_long)
 CSAN_ATOMIC_FUNC_SUBTRACT(long, u_long)
 CSAN_ATOMIC_FUNC_STORE(long, u_long)
 CSAN_ATOMIC_FUNC_SWAP(long, u_long)
-#if !defined(__aarch64__)
 CSAN_ATOMIC_FUNC_TESTANDCLEAR(long, u_long)
 CSAN_ATOMIC_FUNC_TESTANDSET(long, u_long)
 CSAN_ATOMIC_FUNC_TESTANDSET(acq_long, u_long)
-#endif
 
 CSAN_ATOMIC_FUNC_ADD(ptr, uintptr_t)
 CSAN_ATOMIC_FUNC_CLEAR(ptr, uintptr_t)
@@ -667,10 +659,8 @@ CSAN_ATOMIC_FUNC_SET(ptr, uintptr_t)
 CSAN_ATOMIC_FUNC_SUBTRACT(ptr, uintptr_t)
 CSAN_ATOMIC_FUNC_STORE(ptr, uintptr_t)
 CSAN_ATOMIC_FUNC_SWAP(ptr, uintptr_t)
-#if 0
 CSAN_ATOMIC_FUNC_TESTANDCLEAR(ptr, uintptr_t)
 CSAN_ATOMIC_FUNC_TESTANDSET(ptr, uintptr_t)
-#endif
 
 #define	CSAN_ATOMIC_FUNC_THREAD_FENCE(name)				\
 	void kcsan_atomic_thread_fence_##name(void)			\

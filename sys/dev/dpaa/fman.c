@@ -121,14 +121,12 @@ int
 fman_release_resource(device_t bus, device_t child, int type, int rid,
     struct resource *res)
 {
-	struct fman_softc *sc;
 	struct resource_list *rl;
 	struct resource_list_entry *rle;
 	int passthrough, rv;
 
 	passthrough = (device_get_parent(child) != bus);
 	rl = BUS_GET_RESOURCE_LIST(bus, child);
-	sc = device_get_softc(bus);
 	if (type != SYS_RES_IRQ) {
 		if ((rman_get_flags(res) & RF_ACTIVE) != 0 ){
 			rv = bus_deactivate_resource(child, type, rid, res);
@@ -194,6 +192,7 @@ fman_alloc_resource(device_t bus, device_t child, int type, int *rid,
 				if (res == NULL)
 					return (NULL);
 				rman_set_rid(res, *rid);
+				rman_set_type(res, type);
 				if ((flags & RF_ACTIVE) != 0 && bus_activate_resource(
 				    child, type, *rid, res) != 0) {
 					rman_release_resource(res);
@@ -473,7 +472,7 @@ fman_attach(device_t dev)
 	sc->fm_handle = fman_init(sc, &cfg);
 	if (sc->fm_handle == NULL) {
 		device_printf(dev, "could not be configured\n");
-		return (ENXIO);
+		goto err;
 	}
 
 	return (bus_generic_attach(dev));

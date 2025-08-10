@@ -226,11 +226,16 @@ static int
 act8846_detach(device_t dev)
 {
 	struct act8846_softc *sc;
+	int error;
+
+	error = bus_generic_detach(dev);
+	if (error != 0)
+		return (error);
 
 	sc = device_get_softc(dev);
 	LOCK_DESTROY(sc);
 
-	return (bus_generic_detach(dev));
+	return (0);
 }
 
 static device_method_t act8846_methods[] = {
@@ -245,10 +250,9 @@ static device_method_t act8846_methods[] = {
 	DEVMETHOD_END
 };
 
-static devclass_t act8846_devclass;
 static DEFINE_CLASS_0(act8846_pmu, act8846_driver, act8846_methods,
     sizeof(struct act8846_softc));
-EARLY_DRIVER_MODULE(act8846_pmic, iicbus, act8846_driver, act8846_devclass,
+EARLY_DRIVER_MODULE(act8846_pmic, iicbus, act8846_driver,
     NULL, NULL, BUS_PASS_INTERRUPT + BUS_PASS_ORDER_LAST);
 MODULE_VERSION(act8846_pmic, 1);
 MODULE_DEPEND(act8846_pmic, iicbus, IICBUS_MINVER, IICBUS_PREFVER,

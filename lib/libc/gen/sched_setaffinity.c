@@ -41,12 +41,10 @@ sched_setaffinity(pid_t pid, size_t cpusetsz, const cpuset_t *cpuset)
 	static int mp_maxid;
 	cpuwhich_t which;
 	cpuset_t c;
-	int error, lbs, cpu, osrel;
+	int error, lbs, cpu;
 	size_t len, sz;
 
-        osrel = __getosreldate();
-	if (osrel < P_OSREL_TIDPID_13 || (osrel < P_OSREL_TIDPID &&
-	    P_OSREL_MAJOR(osrel) == P_OSREL_MAJOR(P_OSREL_TIDPID))) {
+	if (__getosreldate() < P_OSREL_TIDPID) {
 		if (pid == 0 || pid > _PID_MAX)
 			which = CPU_WHICH_TID;
 		else

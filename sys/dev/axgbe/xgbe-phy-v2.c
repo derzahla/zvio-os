@@ -460,7 +460,7 @@ xgbe_phy_i2c_write(struct xgbe_prv_data *pdata, unsigned int target, void *val,
 
 	retry = 1;
 again:
-	/* Write the specfied register */
+	/* Write the specified register */
 	i2c_op.cmd = XGBE_I2C_CMD_WRITE;
 	i2c_op.target = target;
 	i2c_op.len = val_len;
@@ -499,7 +499,7 @@ again1:
 
 	retry = 1;
 again2:
-	/* Read the specfied register */
+	/* Read the specified register */
 	i2c_op.cmd = XGBE_I2C_CMD_READ;
 	i2c_op.target = target;
 	i2c_op.len = val_len;
@@ -3407,13 +3407,13 @@ xgbe_phy_reset(struct xgbe_prv_data *pdata)
 }
 
 static void
-axgbe_ifmedia_sts(struct ifnet *ifp, struct ifmediareq *ifmr)
+axgbe_ifmedia_sts(if_t ifp, struct ifmediareq *ifmr)
 {
 	struct axgbe_if_softc *sc;
 	struct xgbe_prv_data *pdata;
 	struct mii_data *mii;
 
-	sc = ifp->if_softc;
+	sc = if_getsoftc(ifp);
 	pdata = &sc->pdata;
 
 	axgbe_printf(2, "%s: Invoked\n", __func__);
@@ -3428,7 +3428,7 @@ axgbe_ifmedia_sts(struct ifnet *ifp, struct ifmediareq *ifmr)
 }
 
 static int
-axgbe_ifmedia_upd(struct ifnet *ifp)
+axgbe_ifmedia_upd(if_t ifp)
 {
 	struct xgbe_prv_data *pdata;
 	struct axgbe_if_softc *sc;
@@ -3436,7 +3436,7 @@ axgbe_ifmedia_upd(struct ifnet *ifp)
 	struct mii_softc *miisc;
 	int ret;
 
-	sc = ifp->if_softc;
+	sc = if_getsoftc(ifp);
 	pdata = &sc->pdata;
 
 	axgbe_printf(2, "%s: Invoked\n", __func__);
@@ -3482,8 +3482,6 @@ xgbe_phy_init(struct xgbe_prv_data *pdata)
 		return (ret);
 
 	phy_data = malloc(sizeof(*phy_data), M_AXGBE, M_WAITOK | M_ZERO);
-	if (!phy_data)
-		return (-ENOMEM);
 	pdata->phy_data = phy_data;
 
 	phy_data->port_mode = XP_GET_BITS(pdata->pp0, XP_PROP_0, PORT_MODE);

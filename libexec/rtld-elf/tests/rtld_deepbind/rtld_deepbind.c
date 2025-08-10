@@ -16,13 +16,6 @@ void set_value(int);
 #define	APP_VALUE	5
 #define	LIB_VALUE	20
 
-#ifndef ATF_REQUIRE_INTEQ
-/* atf-c/macros.h */
-#define ATF_REQUIRE_INTEQ(expected, actual) \
-    ATF_REQUIRE_MSG((expected) == (actual), "%s != %s (%jd != %jd)", #expected, \
-                  #actual, (intmax_t)(expected), (intmax_t)(actual))
-#endif
-
 ATF_TC_WITHOUT_HEAD(deepbind_simple);
 ATF_TC_BODY(deepbind_simple, tc)
 {

@@ -575,6 +575,10 @@ Current formats:
 node
 .It Cm A
 .Li "char *"
+.It Cm C
+.Li "int8_t"
+.It Cm CU
+.Li "uint8_t"
 .It Cm I
 .Li "int"
 .It Cm IK Ns Op Ar n
@@ -591,6 +595,10 @@ gives milliKelvin
 .Li "quad_t"
 .It Cm QU
 .Li "u_quad_t"
+.It Cm S
+.Li "int16_t"
+.It Cm SU
+.Li "uint16_t"
 .It Cm "S,TYPE"
 .Li "struct TYPE"
 structures
@@ -923,8 +931,8 @@ Examples of integer, opaque, string, and procedure sysctls follow:
  * flags are CTLFLAG_RD, the variable pointer is SYSCTL_NULL_INT_PTR,
  * and the value is declared.
  */
-SYSCTL_INT(_debug_sizeof, OID_AUTO, bio, CTLFLAG_RD, SYSCTL_NULL_INT_PTR,
-    sizeof(struct bio), "sizeof(struct bio)");
+SYSCTL_INT(_kern, OID_AUTO, hz_max, CTLFLAG_RD, SYSCTL_NULL_INT_PTR, HZ_MAXIMUM,
+    "Maximum hz value supported");
 
 /*
  * Example of a variable integer value.  Notice that the control

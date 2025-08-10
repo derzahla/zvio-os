@@ -2132,7 +2132,6 @@ irdma_sc_gather_stats(struct irdma_sc_cqp *cqp,
 			IRDMA_CQP_WQE_SIZE * 8);
 
 	irdma_sc_cqp_post_sq(cqp);
-
 	return 0;
 }
 

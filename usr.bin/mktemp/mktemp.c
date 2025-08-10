@@ -45,7 +45,7 @@
 #include <string.h>
 #include <unistd.h>
 
-static void usage(void);
+static void usage(void) __dead2;
 
 static const struct option long_opts[] = {
 	{"directory",	no_argument,	NULL,	'd'},
@@ -136,9 +136,9 @@ main(int argc, char **argv)
 			tmpdir = _PATH_TMP;
 		len = strlen(tmpdir);
 		if (len > 0 && tmpdir[len - 1] == '/')
-			asprintf(&name, "%s%s.XXXXXXXX", tmpdir, prefix);
+			asprintf(&name, "%s%s.XXXXXXXXXX", tmpdir, prefix);
 		else
-			asprintf(&name, "%s/%s.XXXXXXXX", tmpdir, prefix);
+			asprintf(&name, "%s/%s.XXXXXXXXXX", tmpdir, prefix);
 		/* if this fails, the program is in big trouble already */
 		if (name == NULL) {
 			if (qflag)

@@ -1173,6 +1173,10 @@ struct sctp_association {
 	uint8_t pktdrop_supported;
 	uint8_t idata_supported;
 
+	/* Zero checksum supported information */
+	uint8_t rcv_edmid;
+	uint8_t snd_edmid;
+
 	/* Did the peer make the stream config (add out) request */
 	uint8_t peer_req_out;
 

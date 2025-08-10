@@ -138,10 +138,7 @@ static void swap_byte(unsigned char *a, unsigned char *b)
 }
 
 /* Dummy _des_crypt function that uses ARCFOUR with a 40 bit key */
-int _arcfour_crypt(buf, len, desp)
-	char *buf;
-	int len;
-	struct desparams *desp;
+int _arcfour_crypt(char *buf, int len, struct desparams *desp)
 {
 	struct arcfour_key arcfourk;
 
@@ -169,9 +166,7 @@ static void *dlhandle;
 #define LIBCRYPTO "libcrypto.so.2"
 #endif
 
-void load_des(warn, libpath)
-	int warn;
-	char *libpath;
+void load_des(int warn, char *libpath)
 {
 	char dlpath[MAXPATHLEN];
 
@@ -241,9 +236,9 @@ des_crypt_1_svc(desargs *argp, struct svc_req *rqstp)
 	 * getting ECB mode.
 	 */
 #ifdef BROKEN_DES
-	if (_my_crypt != &_arcfour_crypt && argp->des_mode == CBC) {
+	if (_my_crypt != &_arcfour_crypt && argp->des_mode == CBC_DES) {
 #else
-	if (_my_crypt != &_arcfour_crypt && argp->des_mode == ECB) {
+	if (_my_crypt != &_arcfour_crypt && argp->des_mode == ECB_DES) {
 #endif
 		int			i;
 		char			*dptr;

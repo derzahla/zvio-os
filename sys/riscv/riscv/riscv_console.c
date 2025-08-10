@@ -244,8 +244,6 @@ rcons_attach(device_t dev)
 	sc = device_get_softc(dev);
 	sc->dev = dev;
 
-	csr_set(sie, SIE_SSIE);
-
 	bus_generic_attach(sc->dev);
 
 	return (0);
@@ -264,6 +262,4 @@ static driver_t rcons_driver = {
 	sizeof(struct rcons_softc)
 };
 
-static devclass_t rcons_devclass;
-
-DRIVER_MODULE(rcons, nexus, rcons_driver, rcons_devclass, 0, 0);
+DRIVER_MODULE(rcons, nexus, rcons_driver, 0, 0);

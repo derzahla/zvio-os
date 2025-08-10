@@ -72,7 +72,7 @@ static char PKFILE[] = "/etc/publickey";
 #endif	/* YP */
 static char ROOTKEY[] = "/etc/.rootkey";
 
-static void usage(void);
+static void usage(void) __dead2;
 extern int yp_update(char *, char *, int, char *, size_t, char *, size_t);
 
 int
@@ -96,6 +96,7 @@ main(int argc, char **argv)
 	char *cryptpw;
 #endif
 
+	fprintf(stderr, "chkey is deprecated and removed from FreeBSD 15.\n");
 	while ((ch = getopt(argc, argv, "f")) != -1)
 		switch(ch) {
 		case 'f':

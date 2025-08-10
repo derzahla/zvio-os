@@ -37,16 +37,8 @@
 #include <sys/systm.h>
 #include <sys/bus.h>
 #include <sys/kernel.h>
-#include <sys/malloc.h>
 #include <sys/module.h>
-#include <sys/pcpu.h>
 #include <sys/rman.h>
-#ifdef INTRNG
-#include <sys/intr.h>
-#endif
-
-#include <vm/vm.h>
-#include <vm/pmap.h>
 
 #include <dev/ofw/ofw_bus.h>
 #include <dev/ofw/ofw_bus_subr.h>
@@ -84,8 +76,7 @@ static device_method_t ofwbus_methods[] = {
 
 DEFINE_CLASS_1(ofwbus, ofwbus_driver, ofwbus_methods,
     sizeof(struct simplebus_softc), simplebus_driver);
-static devclass_t ofwbus_devclass;
-EARLY_DRIVER_MODULE(ofwbus, nexus, ofwbus_driver, ofwbus_devclass, 0, 0,
+EARLY_DRIVER_MODULE(ofwbus, nexus, ofwbus_driver, 0, 0,
     BUS_PASS_BUS + BUS_PASS_ORDER_MIDDLE);
 MODULE_VERSION(ofwbus, 1);
 
@@ -109,7 +100,6 @@ static int
 ofwbus_attach(device_t dev)
 {
 	phandle_t node;
-	struct ofw_bus_devinfo obd;
 
 	node = OF_peer(0);
 
@@ -133,12 +123,9 @@ ofwbus_attach(device_t dev)
 	/*
 	 * Now walk the OFW tree and attach top-level devices.
 	 */
-	for (node = OF_child(node); node > 0; node = OF_peer(node)) {
-		if (ofw_bus_gen_setup_devinfo(&obd, node) != 0)
-			continue;
+	for (node = OF_child(node); node > 0; node = OF_peer(node))
 		simplebus_add_device(dev, node, 0, NULL, -1, NULL);
-		ofw_bus_gen_destroy_devinfo(&obd);
-	}
+
 	return (bus_generic_attach(dev));
 }
 

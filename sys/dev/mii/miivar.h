@@ -123,6 +123,7 @@ struct mii_softc {
 	u_int mii_anegticks;		/* ticks before retrying aneg */
 	u_int mii_media_active;		/* last active media */
 	u_int mii_media_status;		/* last active status */
+	u_int mii_maxspeed;		/* Max speed supported by this PHY */
 };
 typedef struct mii_softc mii_softc_t;
 
@@ -260,11 +261,9 @@ enum miibus_device_ivars {
 
 MIIBUS_ACCESSOR(flags,		FLAGS,		u_int)
 
-extern devclass_t	miibus_devclass;
 DECLARE_CLASS(miibus_driver);
 
 #ifdef FDT
-extern devclass_t	miibus_fdt_devclass;
 DECLARE_CLASS(miibus_fdt_driver);
 #endif
 

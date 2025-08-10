@@ -536,17 +536,17 @@ ipfclose(dev_t dev, int flags)
 /*
  * ipfread/ipflog
  * both of these must operate with at least splnet() lest they be
- * called during packet processing and cause an inconsistancy to appear in
+ * called during packet processing and cause an inconsistency to appear in
  * the filter lists.
  */
+#ifdef __FreeBSD__
+static int ipfread(struct cdev *dev, struct uio *uio, int ioflag)
+#else
 static int ipfread(dev, uio, ioflag)
 	int ioflag;
-#ifdef __FreeBSD__
-	struct cdev *dev;
-#else
 	dev_t dev;
-#endif
 	struct uio *uio;
+#endif
 {
 	int error;
 	int	unit = GET_MINOR(dev);
@@ -579,17 +579,17 @@ static int ipfread(dev, uio, ioflag)
 /*
  * ipfwrite
  * both of these must operate with at least splnet() lest they be
- * called during packet processing and cause an inconsistancy to appear in
+ * called during packet processing and cause an inconsistency to appear in
  * the filter lists.
  */
+#ifdef __FreeBSD__
+static int ipfwrite(struct cdev *dev, struct uio *uio, int ioflag)
+#else
 static int ipfwrite(dev, uio, ioflag)
 	int ioflag;
-#ifdef __FreeBSD__
-	struct cdev *dev;
-#else
 	dev_t dev;
-#endif
 	struct uio *uio;
+#endif
 {
 	int error;
 

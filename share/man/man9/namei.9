@@ -31,13 +31,14 @@
 .\" If you integrate this manpage in another OS, I'd appreciate a note
 .\"	- eivind@FreeBSD.org
 .\"
-.Dd May 23, 2015
+.Dd May 16, 2025
 .Dt NAMEI 9
 .Os
 .Sh NAME
 .Nm namei ,
 .Nm NDINIT ,
-.Nm NDFREE
+.Nm NDINIT_AT ,
+.Nm NDFREE_PNBUF
 .Nd pathname translation and lookup operations
 .Sh SYNOPSIS
 .In sys/param.h
@@ -47,11 +48,16 @@
 .Fn namei "struct nameidata *ndp"
 .Ft void
 .Fo NDINIT
-.Fa "struct nameidata *ndp" "u_long op" "u_long flags"
-.Fa "enum uio_seg segflg" "const char *namep" "struct thread *td"
+.Fa "struct nameidata *ndp" "enum nameiop op" "u_int64_t flags"
+.Fa "enum uio_seg segflg" "const char *namep"
 .Fc
 .Ft void
-.Fn NDFREE "struct nameidata *ndp" "const uint flags"
+.Fo NDINIT_AT
+.Fa "struct nameidata *ndp" "enum nameiop op" "u_int64_t flags"
+.Fa "enum uio_seg segflg" "const char *namep" "int dirfd"
+.Fc
+.Ft void
+.Fn NDFREE_PNBUF "struct nameidata *ndp"
 .Sh DESCRIPTION
 The
 .Nm
@@ -71,13 +77,13 @@ flag was specified or not.
 .Pp
 The
 .Fn NDINIT
-function is used to initialize
+macro is used to initialize
 .Nm
 components.
 It takes the following arguments:
 .Bl -tag -width ".Fa segflg"
 .It Fa ndp
-The
+A pointer to the
 .Vt "struct nameidata"
 to initialize.
 .It Fa op
@@ -95,7 +101,7 @@ will not result in
 .Fn VOP_RENAME
 being called.
 .It Fa flags
-Operation flags.
+Operation flags, described in the next section.
 Several of these can be effective at the same time.
 .It Fa segflg
 UIO segment indicator.
@@ -106,10 +112,35 @@ or in the kernel address space
 .It Fa namep
 Pointer to the component's pathname buffer
 (the file or directory name that will be looked up).
-.It Fa td
-The thread context to use for
-.Nm
-operations and locks.
+.El
+.Pp
+The
+.Fn NDINIT_AT
+macro is similar to
+.Fn NDINIT ,
+but takes one extra argument:
+.Bl -tag -width ".Fa segflg"
+.It Fa dirfd
+File descriptor referencing a directory, or the special value
+.Dv AT_FDCWD
+meaning the calling thread's current working directory.
+Lookups will be performed relative to this directory.
+.El
+.Pp
+The
+.Fn NDFREE_PNBUF
+macro is used to free the pathname buffer.
+It must be called exactly once for each successful
+.Fn namei
+call.
+It takes the following argument:
+.Bl -tag -width ".Fa segflg"
+.It Fa ndp
+A pointer to a
+.Vt "struct nameidata"
+that was used in a successful
+.Fn namei
+call.
 .El
 .Sh NAMEI OPERATION FLAGS
 The
@@ -124,7 +155,6 @@ Lock vnode on return with
 unless
 .Dv LOCKSHARED
 is also set.
-The
 .Xr VOP_UNLOCK 9
 should be used
 to release the lock (or
@@ -153,8 +183,20 @@ and
 .Xr vrele 9 .
 .It Dv LOCKSHARED
 Lock vnode on return with
-.Dv LK_SHARED .
-The
+.Dv LK_SHARED ,
+if permitted by the file system that owns the vnode.
+The file system must explicitly permit this by setting
+.Dv MNTK_LOOKUP_SHARED
+in
+.Dv mp->mnt_kern_flag
+during mount and by calling
+.Fn VN_LOCK_ASHARE
+when allocating the vnode.
+If
+.Dv LOCKLEAF
+is specified but shared locking is not permitted, then the vnode will be
+returned with
+.Dv LK_EXCLUSIVE .
 .Xr VOP_UNLOCK 9
 should be used
 to release the lock (or
@@ -192,17 +234,6 @@ This flag is not looked for by the actual code, which looks for
 .Dv NOFOLLOW
 is used to indicate to the source code reader that symlinks
 are intentionally not followed.
-.It Dv SAVENAME
-Do not free the pathname buffer at the end of the
-.Fn namei
-invocation; instead, free it later in
-.Fn NDFREE
-so that the caller may access the pathname buffer.
-See below for details.
-.It Dv SAVESTART
-Retain an additional reference to the parent directory; do not free
-the pathname buffer.
-See below for details.
 .El
 .Sh ALLOCATED ELEMENTS
 The
@@ -217,23 +248,10 @@ and we have not gone through any symlinks with an absolute path, and
 the root otherwise.
 .Pp
 In this case, it is only used by
-.Fn lookup ,
+.Fn vfs_lookup ,
 and should not be
 considered valid after a call to
 .Fn namei .
-If
-.Dv SAVESTART
-is set, this is set to the same as
-.Va ni_dvp ,
-with an extra
-.Xr vref 9 .
-To block
-.Fn NDFREE
-from releasing
-.Va ni_startdir ,
-the
-.Dv NDF_NO_STARTDIR_RELE
-can be set.
 .It Va ni_dvp
 Vnode pointer to directory of the object on which lookup is performed.
 This is available on successful return if
@@ -244,13 +262,6 @@ is set.
 It is locked if
 .Dv LOCKPARENT
 is set.
-Freeing this in
-.Fn NDFREE
-can be inhibited by
-.Dv NDF_NO_DVP_RELE , NDF_NO_DVP_PUT ,
-or
-.Dv NDF_NO_DVP_UNLOCK
-(with the obvious effects).
 .It Va ni_vp
 Vnode pointer to the resulting object,
 .Dv NULL
@@ -262,13 +273,6 @@ If
 .Dv LOCKLEAF
 is set, it is also locked.
 .Pp
-Freeing this in
-.Fn NDFREE
-can be inhibited by
-.Dv NDF_NO_VP_RELE , NDF_NO_VP_PUT ,
-or
-.Dv NDF_NO_VP_UNLOCK
-(with the obvious effects).
 .It Va ni_cnd.cn_pnbuf
 The pathname buffer contains the location of the file or directory
 that will be used by the
@@ -277,28 +281,6 @@ operations.
 It is managed by the
 .Xr uma 9
 zone allocation interface.
-If the
-.Dv SAVESTART
-or
-.Dv SAVENAME
-flag is set, then the pathname buffer is available
-after calling the
-.Fn namei
-function.
-.Pp
-To only deallocate resources used by the pathname buffer,
-.Va ni_cnd.cn_pnbuf ,
-then
-.Dv NDF_ONLY_PNBUF
-flag can be passed to the
-.Fn NDFREE
-function.
-To keep the pathname buffer intact,
-the
-.Dv NDF_NO_FREE_PNBUF
-flag can be passed to the
-.Fn NDFREE
-function.
 .El
 .Sh RETURN VALUES
 If successful,
@@ -345,7 +327,8 @@ An attempt is made to modify a file or directory on a read-only file system.
 .Xr VFS 9 ,
 .Xr vnode 9 ,
 .Xr vput 9 ,
-.Xr vref 9
+.Xr vref 9 ,
+.Xr vrele 9
 .Sh AUTHORS
 .An -nosplit
 This manual page was written by

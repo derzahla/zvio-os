@@ -57,10 +57,12 @@ extern	u_int	cpu_max_ext_state_size;
 extern	u_int	cpu_mxcsr_mask;
 extern	u_int	cpu_procinfo;
 extern	u_int	cpu_procinfo2;
+extern	u_int	cpu_procinfo3;
 extern	char	cpu_vendor[];
 extern	char	cpu_model[];
 extern	u_int	cpu_vendor_id;
 extern	u_int	cpu_mon_mwait_flags;
+extern	u_int	cpu_mon_mwait_edx;
 extern	u_int	cpu_mon_min_size;
 extern	u_int	cpu_mon_max_size;
 extern	u_int	cpu_maxphyaddr;
@@ -93,6 +95,7 @@ extern	int	cpu_flush_rsb_ctxsw;
 extern	int	x86_rngds_mitg_enable;
 extern	int	zenbleed_enable;
 extern	int	cpu_amdc1e_bug;
+extern	char	bootmethod[16];
 
 struct	pcb;
 struct	thread;
@@ -152,8 +155,8 @@ int	pti_get_default(void);
 int	user_dbreg_trap(register_t dr6);
 int	cpu_minidumpsys(struct dumperinfo *, const struct minidumpstate *);
 struct pcb *get_pcb_td(struct thread *td);
-uint64_t rdtsc_ordered(void);
 void	x86_set_fork_retval(struct thread *td);
+uint64_t rdtsc_ordered(void);
 
 /*
  * MSR ops for x86_msr_op()

@@ -107,103 +107,39 @@ irdma_mmap_legacy(struct irdma_ucontext *ucontext,
 	       pci_resource_start(ucontext->iwdev->rf->pcidev, 0)) >> PAGE_SHIFT;
 
 	return rdma_user_mmap_io(&ucontext->ibucontext, vma, pfn, PAGE_SIZE,
-				 pgprot_noncached(vma->vm_page_prot));
+				 pgprot_noncached(vma->vm_page_prot), NULL);
 }
 
-static inline bool
-find_key_in_mmap_tbl(struct irdma_ucontext *ucontext, u64 key)
+static void
+irdma_mmap_free(struct rdma_user_mmap_entry *rdma_entry)
 {
-	struct irdma_user_mmap_entry *entry;
+	struct irdma_user_mmap_entry *entry = to_irdma_mmap_entry(rdma_entry);
 
-	HASH_FOR_EACH_POSSIBLE(ucontext->mmap_hash_tbl, entry, hlist, key) {
-		if (entry->pgoff_key == key)
-			return true;
-	}
-
-	return false;
+	kfree(entry);
 }
 
-struct irdma_user_mmap_entry *
-irdma_user_mmap_entry_add_hash(struct irdma_ucontext *ucontext, u64 bar_offset,
-			       enum irdma_mmap_flag mmap_flag, u64 *mmap_offset)
+struct rdma_user_mmap_entry *
+irdma_user_mmap_entry_insert(struct irdma_ucontext *ucontext, u64 bar_offset,
+			     enum irdma_mmap_flag mmap_flag, u64 *mmap_offset)
 {
 	struct irdma_user_mmap_entry *entry = kzalloc(sizeof(*entry), GFP_KERNEL);
-	unsigned long flags;
-	int retry_cnt = 0;
+	int ret;
 
 	if (!entry)
 		return NULL;
 
 	entry->bar_offset = bar_offset;
 	entry->mmap_flag = mmap_flag;
-	entry->ucontext = ucontext;
-	do {
-		get_random_bytes(&entry->pgoff_key, sizeof(entry->pgoff_key));
 
-		/* The key is a page offset */
-		entry->pgoff_key >>= PAGE_SHIFT;
-
-		/* In the event of a collision in the hash table, retry a new key */
-		spin_lock_irqsave(&ucontext->mmap_tbl_lock, flags);
-		if (!find_key_in_mmap_tbl(ucontext, entry->pgoff_key)) {
-			HASH_ADD(ucontext->mmap_hash_tbl, &entry->hlist, entry->pgoff_key);
-			spin_unlock_irqrestore(&ucontext->mmap_tbl_lock, flags);
-			goto hash_add_done;
-		}
-		spin_unlock_irqrestore(&ucontext->mmap_tbl_lock, flags);
-	} while (retry_cnt++ < 10);
-
-	irdma_debug(&ucontext->iwdev->rf->sc_dev, IRDMA_DEBUG_VERBS,
-		    "mmap table add failed: Cannot find a unique key\n");
-	kfree(entry);
-	return NULL;
-
-hash_add_done:
-	/* libc mmap uses a byte offset */
-	*mmap_offset = entry->pgoff_key << PAGE_SHIFT;
-
-	return entry;
-}
-
-static struct irdma_user_mmap_entry *
-irdma_find_user_mmap_entry(struct irdma_ucontext *ucontext,
-			   struct vm_area_struct *vma)
-{
-	struct irdma_user_mmap_entry *entry;
-	unsigned long flags;
-
-	if (vma->vm_end - vma->vm_start != PAGE_SIZE)
+	ret = rdma_user_mmap_entry_insert(&ucontext->ibucontext,
+					  &entry->rdma_entry, PAGE_SIZE);
+	if (ret) {
+		kfree(entry);
 		return NULL;
-
-	spin_lock_irqsave(&ucontext->mmap_tbl_lock, flags);
-	HASH_FOR_EACH_POSSIBLE(ucontext->mmap_hash_tbl, entry, hlist, vma->vm_pgoff) {
-		if (entry->pgoff_key == vma->vm_pgoff) {
-			spin_unlock_irqrestore(&ucontext->mmap_tbl_lock, flags);
-			return entry;
-		}
 	}
+	*mmap_offset = rdma_user_mmap_get_offset(&entry->rdma_entry);
 
-	spin_unlock_irqrestore(&ucontext->mmap_tbl_lock, flags);
-
-	return NULL;
-}
-
-void
-irdma_user_mmap_entry_del_hash(struct irdma_user_mmap_entry *entry)
-{
-	struct irdma_ucontext *ucontext;
-	unsigned long flags;
-
-	if (!entry)
-		return;
-
-	ucontext = entry->ucontext;
-
-	spin_lock_irqsave(&ucontext->mmap_tbl_lock, flags);
-	HASH_DEL(ucontext->mmap_hash_tbl, &entry->hlist);
-	spin_unlock_irqrestore(&ucontext->mmap_tbl_lock, flags);
-
-	kfree(entry);
+	return &entry->rdma_entry;
 }
 
 /**
@@ -214,6 +150,7 @@ irdma_user_mmap_entry_del_hash(struct irdma_user_mmap_entry *entry)
 static int
 irdma_mmap(struct ib_ucontext *context, struct vm_area_struct *vma)
 {
+	struct rdma_user_mmap_entry *rdma_entry;
 	struct irdma_user_mmap_entry *entry;
 	struct irdma_ucontext *ucontext;
 	u64 pfn;
@@ -225,13 +162,15 @@ irdma_mmap(struct ib_ucontext *context, struct vm_area_struct *vma)
 	if (ucontext->legacy_mode)
 		return irdma_mmap_legacy(ucontext, vma);
 
-	entry = irdma_find_user_mmap_entry(ucontext, vma);
-	if (!entry) {
+	rdma_entry = rdma_user_mmap_entry_get(&ucontext->ibucontext, vma);
+	if (!rdma_entry) {
 		irdma_debug(&ucontext->iwdev->rf->sc_dev, IRDMA_DEBUG_VERBS,
 			    "pgoff[0x%lx] does not have valid entry\n",
 			    vma->vm_pgoff);
 		return -EINVAL;
 	}
+
+	entry = to_irdma_mmap_entry(rdma_entry);
 	irdma_debug(&ucontext->iwdev->rf->sc_dev, IRDMA_DEBUG_VERBS,
 		    "bar_offset [0x%lx] mmap_flag [%d]\n", entry->bar_offset,
 		    entry->mmap_flag);
@@ -242,11 +181,13 @@ irdma_mmap(struct ib_ucontext *context, struct vm_area_struct *vma)
 	switch (entry->mmap_flag) {
 	case IRDMA_MMAP_IO_NC:
 		ret = rdma_user_mmap_io(context, vma, pfn, PAGE_SIZE,
-					pgprot_noncached(vma->vm_page_prot));
+					pgprot_noncached(vma->vm_page_prot),
+					rdma_entry);
 		break;
 	case IRDMA_MMAP_IO_WC:
 		ret = rdma_user_mmap_io(context, vma, pfn, PAGE_SIZE,
-					pgprot_writecombine(vma->vm_page_prot));
+					pgprot_writecombine(vma->vm_page_prot),
+					rdma_entry);
 		break;
 	default:
 		ret = -EINVAL;
@@ -256,6 +197,7 @@ irdma_mmap(struct ib_ucontext *context, struct vm_area_struct *vma)
 		irdma_debug(&ucontext->iwdev->rf->sc_dev, IRDMA_DEBUG_VERBS,
 			    "bar_offset [0x%lx] mmap_flag[%d] err[%d]\n",
 			    entry->bar_offset, entry->mmap_flag, ret);
+	rdma_user_mmap_entry_put(rdma_entry);
 
 	return ret;
 }
@@ -357,11 +299,11 @@ void
 irdma_remove_push_mmap_entries(struct irdma_qp *iwqp)
 {
 	if (iwqp->push_db_mmap_entry) {
-		irdma_user_mmap_entry_del_hash(iwqp->push_db_mmap_entry);
+		rdma_user_mmap_entry_remove(iwqp->push_db_mmap_entry);
 		iwqp->push_db_mmap_entry = NULL;
 	}
 	if (iwqp->push_wqe_mmap_entry) {
-		irdma_user_mmap_entry_del_hash(iwqp->push_wqe_mmap_entry);
+		rdma_user_mmap_entry_remove(iwqp->push_wqe_mmap_entry);
 		iwqp->push_wqe_mmap_entry = NULL;
 	}
 }
@@ -379,20 +321,19 @@ irdma_setup_push_mmap_entries(struct irdma_ucontext *ucontext,
 
 	bar_off = irdma_compute_push_wqe_offset(iwdev, iwqp->sc_qp.push_idx);
 
-	iwqp->push_wqe_mmap_entry = irdma_user_mmap_entry_add_hash(ucontext, bar_off,
-								   IRDMA_MMAP_IO_WC,
-								   push_wqe_mmap_key);
+	iwqp->push_wqe_mmap_entry = irdma_user_mmap_entry_insert(ucontext,
+								 bar_off, IRDMA_MMAP_IO_WC,
+								 push_wqe_mmap_key);
 	if (!iwqp->push_wqe_mmap_entry)
 		return -ENOMEM;
 
 	/* push doorbell page */
 	bar_off += IRDMA_HW_PAGE_SIZE;
-
-	iwqp->push_db_mmap_entry = irdma_user_mmap_entry_add_hash(ucontext, bar_off,
-								  IRDMA_MMAP_IO_NC,
-								  push_db_mmap_key);
+	iwqp->push_db_mmap_entry = irdma_user_mmap_entry_insert(ucontext,
+								bar_off, IRDMA_MMAP_IO_NC,
+								push_db_mmap_key);
 	if (!iwqp->push_db_mmap_entry) {
-		irdma_user_mmap_entry_del_hash(iwqp->push_wqe_mmap_entry);
+		rdma_user_mmap_entry_remove(iwqp->push_wqe_mmap_entry);
 		return -ENOMEM;
 	}
 
@@ -440,7 +381,7 @@ irdma_setup_umode_qp(struct ib_udata *udata,
 		     struct irdma_qp_init_info *info,
 		     struct ib_qp_init_attr *init_attr)
 {
-	struct irdma_ucontext *ucontext = to_ucontext(iwqp->iwpd->ibpd.uobject->context);
+	struct irdma_ucontext *ucontext = rdma_udata_to_drv_context(udata, struct irdma_ucontext, ibucontext);
 	struct irdma_qp_uk_init_info *ukinfo = &info->qp_uk_init_info;
 	struct irdma_create_qp_req req = {0};
 	unsigned long flags;
@@ -1033,7 +974,8 @@ irdma_modify_qp_roce(struct ib_qp *ibqp, struct ib_qp_attr *attr,
 	if (attr_mask & IB_QP_STATE) {
 		if (!ib_modify_qp_is_ok(iwqp->ibqp_state, attr->qp_state,
 					iwqp->ibqp.qp_type, attr_mask)) {
-			irdma_dev_warn(&iwdev->ibdev, "modify_qp invalid for qp_id=%d, old_state=0x%x, new_state=0x%x\n",
+			irdma_dev_warn(&iwdev->ibdev,
+				       "modify_qp invalid for qp_id=%d, old_state=0x%x, new_state=0x%x\n",
 				       iwqp->ibqp.qp_num, iwqp->ibqp_state,
 				       attr->qp_state);
 			ret = -EINVAL;
@@ -1166,7 +1108,7 @@ irdma_modify_qp_roce(struct ib_qp *ibqp, struct ib_qp_attr *attr,
 		if (udata && udata->outlen && dev->hw_attrs.uk_attrs.hw_rev >= IRDMA_GEN_2) {
 			struct irdma_ucontext *ucontext;
 
-			ucontext = to_ucontext(ibqp->uobject->context);
+			ucontext = rdma_udata_to_drv_context(udata, struct irdma_ucontext, ibucontext);
 			if (iwqp->sc_qp.push_idx != IRDMA_INVALID_PUSH_PAGE_INDEX &&
 			    !iwqp->push_wqe_mmap_entry &&
 			    !irdma_setup_push_mmap_entries(ucontext, iwqp,
@@ -1413,7 +1355,7 @@ irdma_modify_qp(struct ib_qp *ibqp, struct ib_qp_attr *attr, int attr_mask,
 	    dev->hw_attrs.uk_attrs.hw_rev >= IRDMA_GEN_2) {
 		struct irdma_ucontext *ucontext;
 
-		ucontext = to_ucontext(ibqp->uobject->context);
+		ucontext = rdma_udata_to_drv_context(udata, struct irdma_ucontext, ibucontext);
 		if (iwqp->sc_qp.push_idx != IRDMA_INVALID_PUSH_PAGE_INDEX &&
 		    !iwqp->push_wqe_mmap_entry &&
 		    !irdma_setup_push_mmap_entries(ucontext, iwqp,
@@ -1552,7 +1494,7 @@ irdma_resize_cq(struct ib_cq *ibcq, int entries,
 	if (udata) {
 		struct irdma_resize_cq_req req = {};
 		struct irdma_ucontext *ucontext =
-		to_ucontext(ibcq->uobject->context);
+		rdma_udata_to_drv_context(udata, struct irdma_ucontext, ibucontext);
 
 		/* CQ resize not supported with legacy GEN_1 libi40iw */
 		if (ucontext->legacy_mode)
@@ -2172,7 +2114,7 @@ irdma_reg_user_mr_type_qp(struct irdma_mem_reg_req req,
 	if (err)
 		return err;
 
-	ucontext = to_ucontext(iwmr->ibmr.pd->uobject->context);
+	ucontext = rdma_udata_to_drv_context(udata, struct irdma_ucontext, ibucontext);
 	spin_lock_irqsave(&ucontext->qp_reg_mem_list_lock, flags);
 	list_add_tail(&iwpbl->list, &ucontext->qp_reg_mem_list);
 	iwpbl->on_list = true;
@@ -2207,7 +2149,7 @@ irdma_reg_user_mr_type_cq(struct irdma_mem_reg_req req,
 	if (err)
 		return err;
 
-	ucontext = to_ucontext(iwmr->ibmr.pd->uobject->context);
+	ucontext = rdma_udata_to_drv_context(udata, struct irdma_ucontext, ibucontext);
 	spin_lock_irqsave(&ucontext->cq_reg_mem_list_lock, flags);
 	list_add_tail(&iwpbl->list, &ucontext->cq_reg_mem_list);
 	iwpbl->on_list = true;
@@ -3310,9 +3252,7 @@ irdma_query_ah(struct ib_ah *ibah, struct ib_ah_attr *ah_attr)
 	return 0;
 }
 
-static if_t
-irdma_get_netdev(struct ib_device *ibdev, u8 port_num)
-{
+static if_t irdma_get_netdev(struct ib_device *ibdev, u8 port_num){
 	struct irdma_device *iwdev = to_iwdev(ibdev);
 
 	if (iwdev->netdev) {
@@ -3327,6 +3267,14 @@ static void
 irdma_set_device_ops(struct ib_device *ibdev)
 {
 	struct ib_device *dev_ops = ibdev;
+
+	dev_ops->ops.driver_id = RDMA_DRIVER_I40IW;
+	dev_ops->ops.size_ib_ah = IRDMA_SET_RDMA_OBJ_SIZE(ib_ah, irdma_ah, ibah);
+	dev_ops->ops.size_ib_cq = IRDMA_SET_RDMA_OBJ_SIZE(ib_cq, irdma_cq, ibcq);
+	dev_ops->ops.size_ib_pd = IRDMA_SET_RDMA_OBJ_SIZE(ib_pd, irdma_pd, ibpd);
+	dev_ops->ops.size_ib_ucontext = IRDMA_SET_RDMA_OBJ_SIZE(ib_ucontext,
+								irdma_ucontext,
+								ibucontext);
 
 	dev_ops->alloc_hw_stats = irdma_alloc_hw_stats;
 	dev_ops->alloc_mr = irdma_alloc_mr;
@@ -3346,6 +3294,7 @@ irdma_set_device_ops(struct ib_device *ibdev)
 	dev_ops->get_netdev = irdma_get_netdev;
 	dev_ops->map_mr_sg = irdma_map_mr_sg;
 	dev_ops->mmap = irdma_mmap;
+	dev_ops->mmap_free = irdma_mmap_free;
 	dev_ops->poll_cq = irdma_poll_cq;
 	dev_ops->post_recv = irdma_post_recv;
 	dev_ops->post_send = irdma_post_send;

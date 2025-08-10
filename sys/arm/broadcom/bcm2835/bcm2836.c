@@ -367,7 +367,7 @@ bcm_lintc_ipi_dispatch(struct bcm_lintc_softc *sc, u_int cpu,
 #else
 		dsb();
 #endif
-		intr_ipi_dispatch(ipi, tf);
+		intr_ipi_dispatch(ipi);
 	}
 }
 #endif
@@ -646,7 +646,17 @@ bcm_lintc_pic_attach(struct bcm_lintc_softc *sc)
 	if (pic == NULL)
 		return (ENXIO);
 
-	return (intr_pic_claim_root(sc->bls_dev, xref, bcm_lintc_intr, sc, 0));
+	error = intr_pic_claim_root(sc->bls_dev, xref, bcm_lintc_intr, sc);
+	if (error != 0)
+		return (error);
+
+#ifdef SMP
+	error = intr_ipi_pic_register(sc->bls_dev, 0);
+	if (error != 0)
+		return (error);
+#endif
+
+	return (0);
 }
 
 static int
@@ -737,7 +747,5 @@ static driver_t bcm_lintc_driver = {
 	sizeof(struct bcm_lintc_softc),
 };
 
-static devclass_t bcm_lintc_devclass;
-
-EARLY_DRIVER_MODULE(lintc, simplebus, bcm_lintc_driver, bcm_lintc_devclass,
-    0, 0, BUS_PASS_INTERRUPT);
+EARLY_DRIVER_MODULE(lintc, simplebus, bcm_lintc_driver, 0, 0,
+    BUS_PASS_INTERRUPT);

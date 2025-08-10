@@ -268,7 +268,7 @@ checkfilesys(char *filesys)
 	 */
 	sblock_init();
 	sbreadfailed = 0;
-	if (openfilesys(filesys) == 0 || readsb(0) == 0)
+	if (openfilesys(filesys) == 0 || readsb() == 0)
 		sbreadfailed = 1;
 	if (bkgrdcheck) {
 		if (sbreadfailed)
@@ -717,7 +717,10 @@ setup_bkgrdchk(struct statfs *mntp, int sbreadfailed, char **filesys)
 	unlink(snapname);
 	free(sblock.fs_csp);
 	free(sblock.fs_si);
-	havesb = 0;
+	if (readsb() == 0) {
+		pwarn("CANNOT READ SNAPSHOT SUPERBLOCK\n");
+		return (0);
+	}
 	*filesys = snapname;
 	cmd.version = FFS_CMD_VERSION;
 	cmd.handle = fsreadfd;

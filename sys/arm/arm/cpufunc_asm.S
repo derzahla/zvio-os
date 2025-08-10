@@ -43,6 +43,8 @@
  */
 
 #include <machine/asm.h>
+#include <machine/sysreg.h>
+
 	.text
 	.align	2
 

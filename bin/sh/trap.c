@@ -56,7 +56,9 @@ static char sccsid[] = "@(#)trap.c	8.5 (Berkeley) 6/5/95";
 #include "trap.h"
 #include "mystring.h"
 #include "builtins.h"
+#ifndef NO_HISTORY
 #include "myhistedit.h"
+#endif
 
 
 /*

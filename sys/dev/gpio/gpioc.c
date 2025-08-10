@@ -152,7 +152,7 @@ static struct cdevsw gpioc_cdevsw = {
 	.d_name		= "gpioc",
 };
 
-static struct filterops gpioc_read_filterops = {
+static const struct filterops gpioc_read_filterops = {
 	.f_isfd =	true,
 	.f_attach =	NULL,
 	.f_detach =	gpioc_kqdetach,
@@ -1059,7 +1059,5 @@ driver_t gpioc_driver = {
 	sizeof(struct gpioc_softc)
 };
 
-devclass_t	gpioc_devclass;
-
-DRIVER_MODULE(gpioc, gpio, gpioc_driver, gpioc_devclass, 0, 0);
+DRIVER_MODULE(gpioc, gpio, gpioc_driver, 0, 0);
 MODULE_VERSION(gpioc, 1);

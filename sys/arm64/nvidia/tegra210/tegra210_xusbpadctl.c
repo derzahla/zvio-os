@@ -656,7 +656,7 @@ uphy_pex_enable(struct padctl_softc *sc, struct padctl_pad *pad)
 		goto err;
 	}
 
-	/* 5. Enable the PLL (20 µs Lock time) */
+	/* 5. Enable the PLL (20 Î¼s Lock time) */
 	reg = RD4(sc, XUSB_PADCTL_UPHY_PLL_P0_CTL1);
 	reg |= UPHY_PLL_P0_CTL1_PLL0_ENABLE;
 	WR4(sc, XUSB_PADCTL_UPHY_PLL_P0_CTL1, reg);
@@ -891,7 +891,7 @@ uphy_sata_enable(struct padctl_softc *sc, struct padctl_pad *pad, bool usb)
 		goto err;
 	}
 
-	/* 5. Enable the PLL (20 µs Lock time) */
+	/* 5. Enable the PLL (20 Î¼s Lock time) */
 	reg = RD4(sc, XUSB_PADCTL_UPHY_PLL_S0_CTL1);
 	reg |= UPHY_PLL_S0_CTL1_PLL0_ENABLE;
 	WR4(sc, XUSB_PADCTL_UPHY_PLL_S0_CTL1, reg);
@@ -1743,7 +1743,6 @@ process_port(struct padctl_softc *sc, phandle_t node)
 {
 
 	struct padctl_port *port;
-	struct padctl_pad *pad;
 	char *name;
 	int rv;
 
@@ -1790,7 +1789,6 @@ process_port(struct padctl_softc *sc, phandle_t node)
 		goto end;
 	}
 
-	pad = port->lane->pad;
 	if (port->type == PADCTL_PORT_USB3) {
 		rv = OF_getencprop(node,  "nvidia,usb2-companion",
 		   &(port->companion), sizeof(port->companion));
@@ -1954,8 +1952,7 @@ static device_method_t tegra_xusbpadctl_methods[] = {
 	DEVMETHOD_END
 };
 
-static devclass_t tegra_xusbpadctl_devclass;
 static DEFINE_CLASS_0(xusbpadctl, tegra_xusbpadctl_driver,
     tegra_xusbpadctl_methods, sizeof(struct padctl_softc));
 EARLY_DRIVER_MODULE(tegra_xusbpadctl, simplebus, tegra_xusbpadctl_driver,
-    tegra_xusbpadctl_devclass, NULL, NULL, 73);
+    NULL, NULL, 73);

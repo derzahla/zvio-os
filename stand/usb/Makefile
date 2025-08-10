@@ -35,17 +35,13 @@ INTERNALLIB=
 
 CFLAGS+=	-DBOOTPROG=\"usbloader\"
 CFLAGS+=	-ffunction-sections -fdata-sections
-CFLAGS+=	-Wformat -Wall
+CFLAGS+=	-Wformat -Wall -Wno-unused
 CFLAGS+=	-g
 CFLAGS+=	-fno-pic
 
 .if ${MACHINE_CPUARCH} == "amd64"
 CFLAGS+=	-m32
 .endif
-.if ${MACHINE_CPUARCH} == "mips"
-CFLAGS+=	-mno-abicalls
-.endif
-
 
 .include "usbcore.mk"
 .include "../kshim/kshim.mk"

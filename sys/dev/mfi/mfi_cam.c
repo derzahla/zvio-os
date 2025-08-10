@@ -92,7 +92,6 @@ static int mfi_allow_disks = 0;
 SYSCTL_INT(_hw_mfi, OID_AUTO, allow_cam_disk_passthrough, CTLFLAG_RDTUN,
     &mfi_allow_disks, 0, "event message locale");
 
-static devclass_t	mfip_devclass;
 static device_method_t	mfip_methods[] = {
 	DEVMETHOD(device_probe,		mfip_probe),
 	DEVMETHOD(device_attach,	mfip_attach),
@@ -100,12 +99,14 @@ static device_method_t	mfip_methods[] = {
 
 	DEVMETHOD_END
 };
+
 static driver_t mfip_driver = {
 	"mfip",
 	mfip_methods,
 	sizeof(struct mfip_softc)
 };
-DRIVER_MODULE(mfip, mfi, mfip_driver, mfip_devclass, 0, 0);
+
+DRIVER_MODULE(mfip, mfi, mfip_driver, 0, 0);
 MODULE_DEPEND(mfip, cam, 1, 1, 1);
 MODULE_DEPEND(mfip, mfi, 1, 1, 1);
 
@@ -404,10 +405,8 @@ mfip_done(struct mfi_command *cm)
 	union ccb *ccb = cm->cm_private;
 	struct ccb_hdr *ccbh = &ccb->ccb_h;
 	struct ccb_scsiio *csio = &ccb->csio;
-	struct mfip_softc *sc;
 	struct mfi_pass_frame *pt;
 
-	sc = ccbh->ccb_mfip_ptr;
 	pt = &cm->cm_frame->pass;
 
 	switch (pt->header.cmd_status) {

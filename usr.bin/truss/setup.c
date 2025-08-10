@@ -71,22 +71,6 @@ static void	enter_syscall(struct trussinfo *, struct threadinfo *,
 static void	new_proc(struct trussinfo *, pid_t, lwpid_t);
 
 
-static struct procabi cloudabi32 = {
-	.type = "CloudABI32",
-	.abi = SYSDECODE_ABI_CLOUDABI32,
-	.pointer_size = sizeof(uint32_t),
-	.extra_syscalls = STAILQ_HEAD_INITIALIZER(cloudabi32.extra_syscalls),
-	.syscalls = { NULL }
-};
-
-static struct procabi cloudabi64 = {
-	.type = "CloudABI64",
-	.abi = SYSDECODE_ABI_CLOUDABI64,
-	.pointer_size = sizeof(uint64_t),
-	.extra_syscalls = STAILQ_HEAD_INITIALIZER(cloudabi64.extra_syscalls),
-	.syscalls = { NULL }
-};
-
 static struct procabi freebsd = {
 	.type = "FreeBSD",
 	.abi = SYSDECODE_ABI_FREEBSD,
@@ -129,8 +113,6 @@ static struct procabi linux32 = {
 #endif
 
 static struct procabi_table abis[] = {
-	{ "CloudABI ELF32", &cloudabi32 },
-	{ "CloudABI ELF64", &cloudabi64 },
 #if __SIZEOF_POINTER__ == 4
 	{ "FreeBSD ELF32", &freebsd },
 #elif __SIZEOF_POINTER__ == 8
@@ -178,7 +160,7 @@ setup_and_wait(struct trussinfo *info, char *command[])
 
 	/* Only in the parent here */
 	if (waitpid(pid, NULL, 0) < 0)
-		err(1, "unexpect stop in waitpid");
+		err(1, "unexpected stop in waitpid");
 
 	new_proc(info, pid, 0);
 }
@@ -197,10 +179,10 @@ start_tracing(struct trussinfo *info, pid_t pid)
 		usleep(200);
 	} while (ret && retry-- > 0);
 	if (ret)
-		err(1, "can not attach to target process");
+		err(1, "Cannot attach to target process");
 
 	if (waitpid(pid, NULL, 0) < 0)
-		err(1, "Unexpect stop in waitpid");
+		err(1, "Unexpected stop in waitpid");
 
 	new_proc(info, pid, 0);
 }
@@ -577,7 +559,7 @@ exit_syscall(struct trussinfo *info, struct ptrace_lwpinfo *pl)
 			 */
 			if (psr.sr_error != 0) {
 				asprintf(&temp, "0x%lx",
-				    t->cs.args[sc->decode.args[i].offset]);
+				    (long)t->cs.args[sc->decode.args[i].offset]);
 			} else {
 				temp = print_arg(&sc->decode.args[i],
 				    t->cs.args, psr.sr_retval, info);

@@ -64,7 +64,6 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
-#include <sys/cdefs.h>
 /*
  * BWCT serial adapter driver
  */
@@ -197,15 +196,13 @@ static device_method_t ubser_methods[] = {
 	DEVMETHOD_END
 };
 
-static devclass_t ubser_devclass;
-
 static driver_t ubser_driver = {
 	.name = "ubser",
 	.methods = ubser_methods,
 	.size = sizeof(struct ubser_softc),
 };
 
-DRIVER_MODULE(ubser, uhub, ubser_driver, ubser_devclass, NULL, 0);
+DRIVER_MODULE(ubser, uhub, ubser_driver, NULL, NULL);
 MODULE_DEPEND(ubser, ucom, 1, 1, 1);
 MODULE_DEPEND(ubser, usb, 1, 1, 1);
 MODULE_VERSION(ubser, 1);

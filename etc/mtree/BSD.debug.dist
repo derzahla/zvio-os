@@ -14,8 +14,6 @@
             ..
         ..
         lib
-            casper
-            ..
             geom
             ..
             nvmecontrol
@@ -30,16 +28,24 @@
             ..
             lib
                 clang
-                    17
+                    19
                         lib
                             freebsd
                             ..
                         ..
                     ..
                 ..
-                engines
+                engines-3
+                ..
+                flua
                 ..
                 i18n
+                ..
+                libxo
+                    encoder
+                    ..
+                ..
+                ossl-modules
                 ..
             ..
             libexec

@@ -35,7 +35,6 @@
  * FDT attachment driver for the USB Enhanced Host Controller.
  */
 
-#include <sys/cdefs.h>
 #include "opt_bus.h"
 
 #include <sys/stdint.h>
@@ -335,7 +334,7 @@ static int
 err_intr(void *arg)
 {
 	ehci_softc_t *sc = arg;
-	unsigned int cause;
+	unsigned cause;
 
 	cause = EREAD4(sc, USB_BRIDGE_INTR_CAUSE);
 	if (cause) {
@@ -379,7 +378,5 @@ static driver_t ehci_driver = {
 	sizeof(ehci_softc_t),
 };
 
-static devclass_t ehci_devclass;
-
-DRIVER_MODULE(ehci_mv, simplebus, ehci_driver, ehci_devclass, 0, 0);
+DRIVER_MODULE(ehci_mv, simplebus, ehci_driver, 0, 0);
 MODULE_DEPEND(ehci_mv, usb, 1, 1, 1);

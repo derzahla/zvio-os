@@ -665,7 +665,7 @@ Set the VLAN PCP bits to the supplied value.
 now supports several standard
 .Xr ioctl 2 Ns 's
 which allow the user to do async and/or non-blocking I/O to an open
-.I bpf
+.Em bpf
 file descriptor.
 .Bl -tag -width SIOCGIFADDR
 .It Dv FIONREAD
@@ -696,7 +696,7 @@ will start receiving
 when packets arrive.
 Note that you must do an
 .Dv FIOSETOWN
-in order for this to take affect,
+in order for this to take effect,
 as the system will not default this for you.
 The signal may be changed via
 .Dv BIOCSRSIG .

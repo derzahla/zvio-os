@@ -34,6 +34,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sysexits.h>
 #include <unistd.h>
 #include <sys/linker.h>
 #include <sys/module.h>
@@ -46,6 +47,7 @@ static struct option longopts[] = {
 	{ "dump",		no_argument,		NULL,	'd' },
 	{ "hints",		required_argument,	NULL,	'h' },
 	{ "nomatch",		required_argument,	NULL,	'p' },
+	{ "quiet",		no_argument,		NULL,	'q' },
 	{ "unbound",		no_argument,		NULL,	'u' },
 	{ "verbose",		no_argument,		NULL,	'v' },
 	{ NULL,			0,			NULL,	0 }
@@ -57,6 +59,7 @@ static int all_flag;
 static int dump_flag;
 static char *linker_hints;
 static char *nomatch_str;
+static int quiet_flag;
 static int unbound_flag;
 static int verbose_flag;
 
@@ -112,14 +115,24 @@ read_linker_hints(void)
 				continue;
 			break;
 		}
-		if (q == NULL)
-			errx(1, "Can't read linker hints file.");
+		if (q == NULL) {
+			if (quiet_flag)
+				exit(EX_UNAVAILABLE);
+			else
+				errx(EX_UNAVAILABLE, "Can't read linker hints file.");
+		}
 	} else {
 		hints = read_hints(linker_hints, &len);
 		if (hints == NULL)
 			err(1, "Can't open %s for reading", fn);
 	}
 
+	if (len < sizeof(int)) {
+		warnx("Linker hints file too short.");
+		free(hints);
+		hints = NULL;
+		return;
+	}
 	if (*(int *)(intptr_t)hints != LINKER_HINTS_VERSION) {
 		warnx("Linker hints version %d doesn't match expected %d.",
 		    *(int *)(intptr_t)hints, LINKER_HINTS_VERSION);
@@ -311,6 +324,13 @@ search_hints(const char *bus, const char *dev, const char *pnpinfo)
 						}
 						if (bit >= 0 && ((1 << bit) & mask) == 0)
 							break;
+						if (cp[2] == '#') {
+							if (verbose_flag) {
+								printf("Ignoring %s (%c) table=%#x tomatch=%#x\n",
+								    cp + 2, *cp, v, ival);
+							}
+							break;
+						}
 						v = pnpval_as_int(cp + 2, pnpinfo);
 						if (verbose_flag)
 							printf("Matching %s (%c) table=%#x tomatch=%#x\n",
@@ -349,6 +369,13 @@ search_hints(const char *bus, const char *dev, const char *pnpinfo)
 							break;
 						if (bit >= 0 && ((1 << bit) & mask) == 0)
 							break;
+						if (cp[2] == '#') {
+							if (verbose_flag) {
+								printf("Ignoring %s (%c) table=%#x tomatch=%#x\n",
+								    cp + 2, *cp, v, ival);
+							}
+							break;
+						}
 						s = pnpval_as_str(cp + 2, pnpinfo);
 						if (verbose_flag)
 							printf("Matching %s (%c) table=%s tomatch=%s\n",
@@ -549,7 +576,7 @@ main(int argc, char **argv)
 {
 	int ch;
 
-	while ((ch = getopt_long(argc, argv, "adh:p:uv",
+	while ((ch = getopt_long(argc, argv, "adh:p:quv",
 		    longopts, NULL)) != -1) {
 		switch (ch) {
 		case 'a':
@@ -563,6 +590,9 @@ main(int argc, char **argv)
 			break;
 		case 'p':
 			nomatch_str = optarg;
+			break;
+		case 'q':
+			quiet_flag++;
 			break;
 		case 'u':
 			unbound_flag++;

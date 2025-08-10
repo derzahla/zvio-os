@@ -231,7 +231,7 @@ powerpc_allocate_pmc(int cpu, int ri, struct pmc *pm,
 int
 powerpc_release_pmc(int cpu, int ri, struct pmc *pmc)
 {
-	struct pmc_hw *phw;
+	struct pmc_hw *phw __diagused;
 
 	KASSERT(cpu >= 0 && cpu < pmc_cpu_max(),
 	    ("[powerpc,%d] illegal CPU value %d", __LINE__, cpu));
@@ -571,6 +571,9 @@ pmc_md_initialize(void)
 		pmc_mdep_free(pmc_mdep);
 		pmc_mdep = NULL;
 	}
+
+	/* Set the value for kern.hwpmc.cpuid */
+	snprintf(pmc_cpuid, sizeof(pmc_cpuid), "%08x", mfpvr());
 
 	return (pmc_mdep);
 }

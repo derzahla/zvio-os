@@ -48,6 +48,7 @@
 
 #include <net/if.h>
 #include <net/if_var.h>
+#include <net/if_private.h>
 #include <net/vnet.h>
 #include <net/pfvar.h>
 #include <net/route.h>
@@ -424,6 +425,9 @@ pfi_kkif_match(struct pfi_kkif *rule_kif, struct pfi_kkif *packet_kif)
 	struct ifg_list	*p;
 
 	NET_EPOCH_ASSERT();
+
+	MPASS(packet_kif != NULL);
+	MPASS(packet_kif->pfik_ifp != NULL);
 
 	if (rule_kif == NULL || rule_kif == packet_kif)
 		return (1);

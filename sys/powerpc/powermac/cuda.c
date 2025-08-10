@@ -111,10 +111,8 @@ static driver_t cuda_driver = {
 	sizeof(struct cuda_softc),
 };
 
-static devclass_t cuda_devclass;
-
-DRIVER_MODULE(cuda, macio, cuda_driver, cuda_devclass, 0, 0);
-DRIVER_MODULE(adb, cuda, adb_driver, adb_devclass, 0, 0);
+DRIVER_MODULE(cuda, macio, cuda_driver, 0, 0);
+DRIVER_MODULE(adb, cuda, adb_driver, 0, 0);
 
 static void cuda_intr(void *arg);
 static uint8_t cuda_read_reg(struct cuda_softc *sc, u_int offset);
@@ -262,6 +260,11 @@ cuda_attach(device_t dev)
 
 static int cuda_detach(device_t dev) {
 	struct cuda_softc *sc;
+	int error;
+
+	error = bus_generic_detach(dev);
+	if (error != 0)
+		return (error);
 
 	sc = device_get_softc(dev);
 
@@ -270,7 +273,7 @@ static int cuda_detach(device_t dev) {
 	bus_release_resource(dev, SYS_RES_MEMORY, sc->sc_memrid, sc->sc_memr);
 	mtx_destroy(&sc->sc_mutex);
 
-	return (bus_generic_detach(dev));
+	return (0);
 }
 
 static uint8_t
@@ -520,8 +523,7 @@ cuda_intr(void *arg)
 {
 	device_t        dev;
 	struct cuda_softc *sc;
-
-	int i, ending, restart_send, process_inbound;
+	int ending, process_inbound;
 	uint8_t reg;
 
         dev = (device_t)arg;
@@ -529,7 +531,6 @@ cuda_intr(void *arg)
 
 	mtx_lock(&sc->sc_mutex);
 
-	restart_send = 0;
 	process_inbound = 0;
 	reg = cuda_read_reg(sc, vIFR);
 	if ((reg & vSR_INT) != vSR_INT) {
@@ -656,7 +657,7 @@ switch_start:
 		break;
 
 	case CUDA_OUT:
-		i = cuda_read_reg(sc, vSR);	/* reset SR-intr in IFR */
+		cuda_read_reg(sc, vSR);	/* reset SR-intr in IFR */
 
 		sc->sc_sent++;
 		if (cuda_intr_state(sc)) {	/* ADB intr low during write */
@@ -752,7 +753,13 @@ cuda_shutdown(void *xsc, int howto)
 	struct cuda_softc *sc = xsc;
 	uint8_t cmd[] = {CUDA_PSEUDO, 0};
 
-	cmd[1] = (howto & RB_HALT) ? CMD_POWEROFF : CMD_RESET;
+	if ((howto & RB_POWEROFF) != 0)
+		cmd[1] = CMD_POWEROFF;
+	else if ((howto & RB_HALT) == 0)
+		cmd[1] = CMD_RESET;
+	else
+		return;
+
 	cuda_poll(sc->sc_dev);
 	cuda_send(sc, 1, 2, cmd);
 

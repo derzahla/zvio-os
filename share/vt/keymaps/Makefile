@@ -12,6 +12,7 @@ FILES=	INDEX.keymaps \
 	by.kbd \
 	ca.kbd \
 	ca-fr.kbd \
+	ca-multi.kbd \
 	centraleuropean.kbd \
 	centraleuropean.qwerty.kbd \
 	ch-fr.acc.kbd \
@@ -34,6 +35,7 @@ FILES=	INDEX.keymaps \
 	es.kbd \
 	fi.kbd \
 	fr.acc.kbd \
+	fr.bepo.kbd \
 	fr.dvorak.acc.kbd \
 	fr.dvorak.kbd \
 	fr.kbd \

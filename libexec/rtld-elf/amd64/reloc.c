@@ -405,9 +405,7 @@ reloc_jmpslot(Elf_Addr *where, Elf_Addr target,
     const struct Struct_Obj_Entry *refobj  __unused,
     const Elf_Rel *rel  __unused)
 {
-#ifdef dbg
 	dbg("reloc_jmpslot: *%p = %p", where, (void *)target);
-#endif
 	if (!ld_bind_not)
 		*where = target;
 	return (target);
@@ -527,7 +525,7 @@ allocate_initial_tls(Obj_Entry *objs)
 	 * offset allocated so far and adding a bit for dynamic
 	 * modules to use.
 	 */
-	tls_static_space = tls_last_offset + RTLD_STATIC_TLS_EXTRA;
+	tls_static_space = tls_last_offset + ld_static_tls_extra;
 
 	addr = allocate_tls(objs, 0, TLS_TCB_SIZE, TLS_TCB_ALIGN);
 

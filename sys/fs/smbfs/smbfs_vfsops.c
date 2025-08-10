@@ -347,7 +347,7 @@ out:
  */
 /* ARGSUSED */
 static int
-smbfs_quotactl(struct mount *mp, int cmd, uid_t uid, void *arg)
+smbfs_quotactl(struct mount *mp, int cmd, uid_t uid, void *arg, bool *mp_busy)
 {
 	SMBVDEBUG("return EOPNOTSUPP\n");
 	return EOPNOTSUPP;

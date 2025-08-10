@@ -52,6 +52,7 @@
 #include <sys/acl.h>
 #include <sys/conf.h>
 #include <sys/extattr.h>
+#include <sys/kdb.h>
 #include <sys/kernel.h>
 #include <sys/ksem.h>
 #include <sys/mount.h>
@@ -70,6 +71,8 @@
 #include <sys/sem.h>
 #include <sys/shm.h>
 
+#include <ddb/ddb.h>
+
 #include <fs/devfs/devfs.h>
 
 #include <net/bpfdesc.h>
@@ -84,8 +87,6 @@
 #include <vm/vm.h>
 
 #include <security/mac/mac_policy.h>
-
-SYSCTL_DECL(_security_mac);
 
 static SYSCTL_NODE(_security_mac, OID_AUTO, stub,
     CTLFLAG_RW | CTLFLAG_MPSAFE, 0,
@@ -221,6 +222,23 @@ stub_cred_check_setauid(struct ucred *cred, uid_t auid)
 	return (0);
 }
 
+static void
+stub_cred_setcred_enter(void)
+{
+}
+
+static int
+stub_cred_check_setcred(u_int flags, const struct ucred *old_cred,
+    struct ucred *new_cred)
+{
+	return (0);
+}
+
+static void
+stub_cred_setcred_exit(void)
+{
+}
+
 static int
 stub_cred_check_setegid(struct ucred *cred, gid_t egid)
 {
@@ -310,6 +328,22 @@ static void
 stub_cred_relabel(struct ucred *cred, struct label *newlabel)
 {
 
+}
+
+static int
+stub_ddb_command_exec(struct db_command *cmd, db_expr_t addr, bool have_addr,
+    db_expr_t count, char *modif)
+{
+
+	return (0);
+}
+
+static int
+stub_ddb_command_register(struct db_command_table *table,
+    struct db_command *cmd)
+{
+
+	return (0);
 }
 
 static void
@@ -472,6 +506,13 @@ stub_ipq_update(struct mbuf *m, struct label *mlabel, struct ipq *q,
     struct label *qlabel)
 {
 
+}
+
+static int
+stub_kdb_check_backend(struct kdb_dbbe *be)
+{
+
+	return (0);
 }
 
 static int
@@ -1664,6 +1705,9 @@ static struct mac_policy_ops stub_ops =
 	.mpo_cred_check_setaudit = stub_cred_check_setaudit,
 	.mpo_cred_check_setaudit_addr = stub_cred_check_setaudit_addr,
 	.mpo_cred_check_setauid = stub_cred_check_setauid,
+	.mpo_cred_setcred_enter = stub_cred_setcred_enter,
+	.mpo_cred_check_setcred = stub_cred_check_setcred,
+	.mpo_cred_setcred_exit = stub_cred_setcred_exit,
 	.mpo_cred_check_setegid = stub_cred_check_setegid,
 	.mpo_cred_check_seteuid = stub_cred_check_seteuid,
 	.mpo_cred_check_setgid = stub_cred_check_setgid,
@@ -1682,6 +1726,9 @@ static struct mac_policy_ops stub_ops =
 	.mpo_cred_init_label = stub_init_label,
 	.mpo_cred_internalize_label = stub_internalize_label,
 	.mpo_cred_relabel= stub_cred_relabel,
+
+	.mpo_ddb_command_exec = stub_ddb_command_exec,
+	.mpo_ddb_command_register = stub_ddb_command_register,
 
 	.mpo_devfs_create_device = stub_devfs_create_device,
 	.mpo_devfs_create_directory = stub_devfs_create_directory,
@@ -1723,6 +1770,8 @@ static struct mac_policy_ops stub_ops =
 	.mpo_ipq_match = stub_ipq_match,
 	.mpo_ipq_update = stub_ipq_update,
 	.mpo_ipq_reassemble = stub_ipq_reassemble,
+
+	.mpo_kdb_check_backend = stub_kdb_check_backend,
 
 	.mpo_kenv_check_dump = stub_kenv_check_dump,
 	.mpo_kenv_check_get = stub_kenv_check_get,

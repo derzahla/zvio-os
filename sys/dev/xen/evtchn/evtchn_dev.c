@@ -56,9 +56,6 @@
 #include <sys/filio.h>
 #include <sys/vnode.h>
 
-#include <machine/intr_machdep.h>
-#include <machine/xen/synch_bitops.h>
-
 #include <xen/xen-os.h>
 #include <xen/evtchn.h>
 #include <xen/xen_intr.h>
@@ -598,7 +595,5 @@ static driver_t evtchn_driver = {
 	0,
 };
 
-devclass_t evtchn_devclass;
-
-DRIVER_MODULE(evtchn, xenpv, evtchn_driver, evtchn_devclass, 0, 0);
+DRIVER_MODULE(evtchn, xenpv, evtchn_driver, 0, 0);
 MODULE_DEPEND(evtchn, xenpv, 1, 1, 1);

@@ -86,6 +86,9 @@ sysctl_devname(SYSCTL_HANDLER_ARGS)
 	struct cdev_priv *cdp;
 	struct cdev *dev;
 
+	if (req->newptr == NULL)
+		return (EINVAL);
+
 #ifdef COMPAT_FREEBSD11
 	if (req->newlen == sizeof(ud_compat)) {
 		error = SYSCTL_IN(req, &ud_compat, sizeof(ud_compat));
@@ -118,11 +121,8 @@ SYSCTL_PROC(_kern, OID_AUTO, devname,
     CTLTYPE_OPAQUE|CTLFLAG_RW|CTLFLAG_ANYBODY|CTLFLAG_MPSAFE,
     NULL, 0, sysctl_devname, "", "devname(3) handler");
 
-SYSCTL_INT(_debug_sizeof, OID_AUTO, cdev, CTLFLAG_RD,
-    SYSCTL_NULL_INT_PTR, sizeof(struct cdev), "sizeof(struct cdev)");
-
-SYSCTL_INT(_debug_sizeof, OID_AUTO, cdev_priv, CTLFLAG_RD,
-    SYSCTL_NULL_INT_PTR, sizeof(struct cdev_priv), "sizeof(struct cdev_priv)");
+SYSCTL_SIZEOF_STRUCT(cdev);
+SYSCTL_SIZEOF_STRUCT(cdev_priv);
 
 struct cdev *
 devfs_alloc(int flags)
@@ -398,17 +398,12 @@ devfs_delete(struct devfs_mount *dm, struct devfs_dirent *de, int flags)
 	mtx_lock(&devfs_de_interlock);
 	vp = de->de_vnode;
 	if (vp != NULL) {
-		VI_LOCK(vp);
+		vhold(vp);
 		mtx_unlock(&devfs_de_interlock);
-		vholdl(vp);
 		sx_unlock(&dm->dm_lock);
-		if ((flags & DEVFS_DEL_VNLOCKED) == 0)
-			vn_lock(vp, LK_EXCLUSIVE | LK_INTERLOCK | LK_RETRY);
-		else
-			VI_UNLOCK(vp);
+		vn_lock(vp, LK_EXCLUSIVE | LK_RETRY);
 		vgone(vp);
-		if ((flags & DEVFS_DEL_VNLOCKED) == 0)
-			VOP_UNLOCK(vp);
+		VOP_UNLOCK(vp);
 		vdrop(vp);
 		sx_xlock(&dm->dm_lock);
 	} else

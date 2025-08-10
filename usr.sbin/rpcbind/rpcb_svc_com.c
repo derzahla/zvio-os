@@ -1224,7 +1224,6 @@ send_svcsyserr(SVCXPRT *xprt, struct finfo *fi)
 		xprt_set_caller(xprt, fi);
 		svcerr_systemerr(xprt);
 	}
-	return;
 }
 
 static void
@@ -1317,7 +1316,6 @@ done:
 #endif
 	} else
 		(void) free_slot_by_xid(reply_msg.rm_xid);
-	return;
 }
 
 static void
@@ -1343,7 +1341,6 @@ find_versions(rpcprog_t prog, char *netid, rpcvers_t *lowvp, rpcvers_t *highvp)
 	}
 	*lowvp = lowv;
 	*highvp = highv;
-	return;
 }
 
 /*

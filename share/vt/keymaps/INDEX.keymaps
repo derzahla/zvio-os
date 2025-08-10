@@ -83,6 +83,9 @@ br.noacc.kbd:fr:Brésilien (sans accents)
 br.noacc.kbd:pt:Brasileiro (without accent keys)
 br.noacc.kbd:es:Brasileño (without accent keys)
 
+br.lenovo.kbd:en:Brazilian Lenovo Laptop (accent keys, with slash in place of right Ctrl)
+br.lenovo.kbd:pt:Brasileiro Lenovo Laptop (com acentos, com barra no lugar do Ctrl da direita)
+
 by.kbd:en:Belarusian
 by.kbd:da:Hviderussisk
 by.kbd:de:Weißrussisch
@@ -167,9 +170,17 @@ fr.acc.kbd:pt:Francês (com acentos)
 fr.acc.kbd:es:Francés (con acentos)
 fr.acc.kbd:uk:Французька (accent keys)
 
+fr.bepo.kbd:en:French Bépo
+fr.bepo.kbd:da:Fransk Bépo
+fr.bepo.kbd:de:Französisch Bépo
+fr.bepo.kbd:fr:Français Bépo
+fr.bepo.kbd:pt:Francês Bépo
+fr.bepo.kbd:es:Francés Bépo
+fr.bepo.kbd:uk:French Bépo
+
 fr.macbook.kbd:en:French (MacBook/MacBook Pro) (accent keys)
 fr.macbook.kbd:da:Fransk (MacBook/MacBook Pro) (accenttaster)
-fr.macbook.kbd:de:Französisch (MacBook/MacBook Pro) (mit Aksenten)
+fr.macbook.kbd:de:Französisch (MacBook/MacBook Pro) (mit Akzenten)
 fr.macbook.kbd:fr:Français (MacBook/MacBook Pro) (accent keys)
 fr.macbook.kbd:pt:Francês (MacBook/MacBook Pro) (com acentos)
 fr.macbook.kbd:es:Francés (MacBook/MacBook Pro) (con acentos)
@@ -199,6 +210,9 @@ ca-fr.kbd:de:Französisch Kanada (mit Akzenten)
 ca-fr.kbd:fr:Français Canadien (avec accents)
 ca-fr.kbd:es:Francocanadiense (con acentos)
 ca-fr.kbd:uk:Французько-канадська (accent keys)
+
+ca-multi.kbd:en:Canadian Mulitlingual Standard
+ca-multi.kbd:fr:Canadien multilingue standard
 
 de.kbd:en:German
 de.kbd:da:Tysk

@@ -427,8 +427,8 @@ END(memcmp)
 	 */
         ALIGN_TEXT
 2:
-	cmpq	$680,%rcx
-	ja	2680f
+	cmpq	$256,%rcx
+	ja	2256f
 
 	leaq	-8(%rdi,%rcx),%rdi
 	leaq	-8(%rsi,%rcx),%rsi
@@ -503,7 +503,7 @@ END(memcmp)
 	\end
 	ret
 	ALIGN_TEXT
-2680:
+2256:
 	std
 	leaq	-8(%rdi,%rcx),%rdi
 	leaq	-8(%rsi,%rcx),%rsi
@@ -1488,7 +1488,6 @@ ENTRY(lgdt)
 	popq	%rax
 	pushq	$KCSEL
 	pushq	%rax
-	MEXITCOUNT
 	lretq
 END(lgdt)
 

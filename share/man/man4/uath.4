@@ -1,4 +1,6 @@
 .\"
+.\" SPDX-License-Identifier: ISC
+.\"
 .\" Copyright (c) 2006
 .\"     Damien Bergamini <damien.bergamini@free.fr>
 .\"
@@ -19,7 +21,7 @@
 .Os
 .Sh NAME
 .Nm uath
-.Nd Atheros USB IEEE 802.11a/b/g wireless network device
+.Nd Atheros USB IEEE 802.11a/b/g wireless network driver
 .Sh SYNOPSIS
 To compile this driver into the kernel,
 place the following lines in your
@@ -114,9 +116,6 @@ driver should work with the following adapters:
 .\".It Li "ZyXEL G-200 v2" Ta AR5005UG
 .It Li "ZyXEL XtremeMIMO M-202" Ta AR5005UX
 .El
-.Pp
-An up to date list can be found at
-.Pa http://customerproducts.atheros.com/customerproducts/default.asp .
 .Sh EXAMPLES
 Join an existing BSS network (i.e., connect to an access point):
 .Bd -literal -offset indent
