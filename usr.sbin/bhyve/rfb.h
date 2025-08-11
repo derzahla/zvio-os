@@ -30,11 +30,8 @@
 #define	_RFB_H_
 
 #define	RFB_PORT	5900
-#define	RFB_WAIT_INTERVAL	1	/* seconds */
 
-int	rfb_init(const char *hostname, int port, int waitfd,
+int	rfb_init(const char *hostname, int port, int wait,
 	    const char *password);
-int	vncserver_init(char *hostname, int port, int waitfd,
-	    char *password, int webserver);
 
 #endif /* _RFB_H_ */
