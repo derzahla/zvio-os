@@ -1,8 +1,10 @@
 *.a
 *.core
 *.o
+*.orig
+*.rej
 *.so
-*.swp
+*.sw[nop]
 *~
 _.tinderbox.*
 _.universe-toolchain
@@ -10,7 +12,6 @@ _.amd64.*
 _.arm.*
 _.arm64.*
 _.i386.*
-_.mips.*
 _.powerpc.*
 _.riscv.*
 GPATH
@@ -21,4 +22,9 @@ cscope.files
 cscope.in.out
 cscope.out
 cscope.po.out
+compile_commands.json
+compile_commands.events.json
 tags
+.cache
+.clangd
+.ccls-cache
